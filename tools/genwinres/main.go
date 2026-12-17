@@ -63,7 +63,7 @@ func main() {
 			Name:    "SSHTunnelManager",
 			Version: [4]uint16{1, 0, 0, 0},
 		},
-		Description:                  "SSH Tunnel Manager for Windows",
+		Description:                  "SSH Tunnel Manager",
 		DPIAwareness:                 winres.DPIPerMonitorV2,
 		UseCommonControlsV6:          true,
 		HighResolutionScrollingAware: true,
