@@ -1,0 +1,5 @@
+.isolated-env/
+dist/
+release/
+rsrc_windows_amd64.syso
+web/app-icon.png
