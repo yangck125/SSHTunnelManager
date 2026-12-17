@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SSH Tunnel Manager</title>
+  <link rel="icon" href="app-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <svg width="0" height="0" class="hidden" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="settingsIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </symbol>
+    </svg>
+    <header id="listToolbar" class="toolbar hidden">
+        <button id="btnBatchToggle" class="icon-btn hidden" type="button" title="全部连接 / 全部断开" aria-label="全部连接或断开"></button>
+        <button id="btnAddTunnel" class="btn-primary" type="button" title="添加隧道 (Ctrl+N)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>添加隧道</span>
+        </button>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="main-content">
+      <!-- Global Error / SSH Missing Alert Banner -->
+      <div id="globalBanner" class="banner hidden" role="alert"></div>
+
+      <!-- Optional Search Bar (shown when 5+ tunnels or Ctrl+F) -->
+      <div id="searchBarWrap" class="search-wrap hidden">
+        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="m20 20-3.5-3.5"/>
+        </svg>
+        <input id="searchInput" class="search-input" type="search" placeholder="筛选名称、主机或端口…" autocomplete="off" spellcheck="false">
+      </div>
+
+      <!-- Empty State -->
+      <section id="emptyState" class="empty-state hidden">
+        <div class="empty-art" aria-hidden="true">
+          <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+            <rect x="6" y="14" width="20" height="36" rx="6" stroke="currentColor" stroke-width="2" opacity="0.35"/>
+            <rect x="38" y="14" width="20" height="36" rx="6" stroke="currentColor" stroke-width="2" opacity="0.35"/>
+            <circle cx="16" cy="24" r="2.5" fill="#34C759"/>
+            <circle cx="16" cy="32" r="2.5" fill="currentColor" opacity="0.25"/>
+            <circle cx="16" cy="40" r="2.5" fill="currentColor" opacity="0.25"/>
+            <path d="M26 32H38" stroke="#007AFF" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="3 3"/>
+            <rect x="44" y="30" width="8" height="8" rx="2" fill="#007AFF" fill-opacity="0.2" stroke="#007AFF" stroke-width="1.8"/>
+            <path d="M46 30v-2a2 2 0 1 1 4 0v2" stroke="#007AFF" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <h2 class="empty-title">还没有 SSH 隧道</h2>
+        <div class="empty-actions">
+          <button id="btnEmptyAdd" class="btn-primary btn-lg" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            <span>添加隧道</span>
+          </button>
+          <button id="btnEmptyImport" class="btn-secondary btn-lg" type="button">导入现有配置</button>
+        </div>
+      </section>
+
+      <!-- Tunnel Cards List -->
+      <section id="tunnelList" class="tunnel-list" aria-label="隧道列表"></section>
+    </main>
+    <footer class="app-footer">
+      <button id="btnSettings" class="icon-btn settings-link" type="button" title="设置 (Ctrl+,)">
+        <svg width="16" height="16" aria-hidden="true"><use href="#settingsIcon"/></svg>
+        设置
+      </button>
+    </footer>
+  </div>
+
+  <!-- Contextual Popover Menu for Tunnel Actions -->
+  <div id="rowMenu" class="popover-menu hidden" role="menu"></div>
+
+  <!-- Editor Modal Sheet (New / Edit Tunnel) -->
+  <div id="editorBackdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editorTitle">
+    <div class="sheet">
+      <div class="sheet-header">
+        <h2 id="editorTitle" class="sheet-title">新建隧道</h2>
+        <div class="segmented" role="tablist" aria-label="编辑模式">
+          <button id="tabSimple" class="seg-btn active" type="button" role="tab" aria-selected="true">简单配置</button>
+          <button id="tabManual" class="seg-btn" type="button" role="tab" aria-selected="false">手动命令</button>
+        </div>
+        <button id="btnEditorClose" class="close-btn" type="button" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sheet-body">
+        <div id="modeNotice" class="inline-notice hidden"></div>
+
+        <!-- SIMPLE MODE -->
+        <div id="simplePane">
+          <div class="kind-grid" role="radiogroup" aria-label="隧道类型">
+            <button class="kind-card active" type="button" data-kind="local">
+              <div class="kind-card-head">
+                <span class="kind-badge badge-local">-L</span>
+                <span class="kind-title">本地转发</span>
+              </div>
+              <span class="kind-sub">本机访问远端服务</span>
+            </button>
+            <button class="kind-card" type="button" data-kind="remote">
+              <div class="kind-card-head">
+                <span class="kind-badge badge-remote">-R</span>
+                <span class="kind-title">远程转发</span>
+              </div>
+              <span class="kind-sub">远端访问本机服务</span>
+            </button>
+            <button class="kind-card" type="button" data-kind="dynamic">
+              <div class="kind-card-head">
+                <span class="kind-badge badge-dynamic">-D</span>
+                <span class="kind-title">SOCKS5 代理</span>
+              </div>
+              <span class="kind-sub">本地动态代理端口</span>
+            </button>
+          </div>
+
+          <!-- Visual Route Preview -->
+          <div id="routeDiagram" class="route-diagram" aria-live="polite"></div>
+
+          <!-- Grouped Apple-style Inset Form -->
+          <div class="form-group">
+            <div class="form-row">
+              <label class="form-label" for="fDestination">SSH 目标</label>
+              <input id="fDestination" class="form-input" type="text" placeholder="user@server 或 SSH 别名" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="form-row">
+              <label class="form-label" for="fSSHPort">SSH 端口</label>
+              <input id="fSSHPort" class="form-input form-input-mono" type="text" inputmode="numeric" placeholder="可选（默认 / SSH 配置）" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="form-row">
+              <label id="lblListenPort" class="form-label" for="fListenPort">本地端口</label>
+              <input id="fListenPort" class="form-input form-input-mono" type="text" inputmode="numeric" placeholder="例如 8080" autocomplete="off">
+            </div>
+            <div id="rowTargetHost" class="form-row">
+              <label id="lblTargetHost" class="form-label" for="fTargetHost">服务器侧服务地址</label>
+              <input id="fTargetHost" class="form-input form-input-mono" type="text" placeholder="localhost" autocomplete="off" spellcheck="false">
+            </div>
+            <div id="rowTargetPort" class="form-row">
+              <label id="lblTargetPort" class="form-label" for="fTargetPort">服务端口</label>
+              <input id="fTargetPort" class="form-input form-input-mono" type="text" inputmode="numeric" placeholder="例如 3000" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="form-row">
+              <label class="form-label" for="fSimpleName">连接名称</label>
+              <input id="fSimpleName" class="form-input" type="text" placeholder="可选，留空使用 SSH 目标" autocomplete="off">
+            </div>
+          </div>
+
+          <div id="usageHintBox" class="hint-callout"></div>
+          <div id="preservedNotice" class="subtle-note hidden">已保留原命令的其他连接选项，可在「手动命令」中查看。</div>
+
+          <!-- Generated Command Disclosure -->
+          <details class="disclosure">
+            <summary class="disclosure-summary">
+              <span>查看生成的命令</span>
+            </summary>
+            <div class="disclosure-body">
+              <div class="code-box">
+                <code id="generatedCmdPreview">ssh -N ...</code>
+                <button id="btnCopyGenerated" class="chip-btn" type="button">复制</button>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- MANUAL MODE -->
+        <div id="manualPane" class="hidden">
+          <div class="form-group">
+            <div class="form-row">
+              <label class="form-label" for="fManualName">连接名称</label>
+              <input id="fManualName" class="form-input" type="text" placeholder="可选，留空使用 SSH 目标" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="manual-editor-card">
+            <div class="manual-editor-head">
+              <label class="manual-label" for="fManualCommand">SSH 命令</label>
+              <span id="manualValidBadge" class="valid-pill">等待输入</span>
+            </div>
+            <textarea id="fManualCommand" class="manual-textarea" rows="4" spellcheck="false" placeholder="例如 ssh -N -L 8080:localhost:80 user@server&#10;或 ssh -N -D 1080 my-server"></textarea>
+            <p class="manual-help">多个转发、指定密钥（-i）或跳板机（-J）都可以直接写在这里。Windows 密钥路径支持反斜杠或引号。</p>
+          </div>
+        </div>
+
+        <!-- First-time Connection Help Disclosure (both modes) -->
+        <details class="disclosure" id="firstConnectHelp">
+          <summary class="disclosure-summary">
+            <span>首次连接帮助</span>
+          </summary>
+          <div class="disclosure-body">
+            <ol class="help-steps">
+              <li>复制登录命令或直接打开终端，先确认能够登录服务器。</li>
+              <li>首次连接时确认服务器指纹；登录成功后输入 <code>exit</code> 退出。</li>
+              <li>用 SSH 密钥或 ssh-agent 配好免密码登录，再打开隧道开关。</li>
+            </ol>
+            <p class="help-footnote">沿用 <code>~/.ssh/config</code> 中的别名、密钥和跳板机设置。登录检查不占用转发端口，可与已有隧道同时使用。</p>
+            <div class="help-actions">
+              <button id="btnCopyLogin" class="btn-secondary btn-sm" type="button">复制登录命令</button>
+              <button id="btnOpenTerminal" class="btn-secondary btn-sm" type="button">在终端测试登录</button>
+            </div>
+          </div>
+        </details>
+
+        <div id="editorError" class="error-callout hidden" role="alert"></div>
+      </div>
+
+      <div class="sheet-footer">
+        <label class="footer-check" id="connectNowWrap">
+          <input id="fEnableNow" type="checkbox">
+          <span>保存后立即连接</span>
+        </label>
+        <div class="sheet-footer-actions">
+          <button id="btnEditorCancel" class="btn-secondary" type="button">取消</button>
+          <button id="btnEditorSave" class="btn-primary" type="button">保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Logs Modal Sheet -->
+  <div id="logsBackdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="logsTitle">
+    <div class="sheet sheet-wide">
+      <div class="sheet-header">
+        <div>
+          <h2 id="logsTitle" class="sheet-title">连接日志</h2>
+          <p id="logsSubtitle" class="sheet-subtitle"></p>
+        </div>
+        <button id="btnLogsClose" class="close-btn" type="button" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sheet-body">
+        <div id="logsContent" class="log-console">暂无日志</div>
+      </div>
+      <div class="sheet-footer">
+        <div class="sheet-footer-actions">
+          <button id="btnLogsClear" class="btn-secondary btn-sm" type="button">清空</button>
+          <button id="btnLogsCopy" class="btn-secondary btn-sm" type="button">复制日志</button>
+          <button id="btnLogsTestLogin" class="btn-secondary btn-sm" type="button">终端测试登录</button>
+        </div>
+        <div class="sheet-footer-actions">
+          <button id="btnLogsReconnect" class="btn-primary btn-sm" type="button">重新连接</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal Sheet -->
+  <div id="settingsBackdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="sheet sheet-compact">
+      <div class="sheet-header">
+        <h2 id="settingsTitle" class="sheet-title">设置</h2>
+        <button id="btnSettingsClose" class="close-btn" type="button" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sheet-body">
+        <div class="settings-section-label">外观</div>
+        <div class="form-group">
+          <div class="form-row">
+            <span class="form-label">主题模式</span>
+            <div class="segmented segmented-sm" role="radiogroup" aria-label="主题模式">
+              <button class="seg-btn" type="button" data-theme="system">跟随系统</button>
+              <button class="seg-btn" type="button" data-theme="light">浅色</button>
+              <button class="seg-btn" type="button" data-theme="dark">深色</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section-label">通用</div>
+        <div class="form-group">
+          <div class="form-row">
+            <div>
+              <div class="form-label-main">关闭窗口时最小化到托盘</div>
+              <div class="form-label-sub">保持已开启的隧道在后台稳定运行</div>
+            </div>
+            <label class="apple-switch">
+              <input id="sMinimizeToTray" type="checkbox">
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+            </label>
+          </div>
+          <div class="form-row">
+            <div>
+              <div class="form-label-main">开机自动启动</div>
+              <div class="form-label-sub">登录 Windows 时静默启动并驻留托盘</div>
+            </div>
+            <label class="apple-switch">
+              <input id="sLaunchAtLogin" type="checkbox">
+              <span class="switch-track"><span class="switch-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-section-label">OpenSSH 客户端</div>
+        <div class="form-group">
+          <div class="form-row">
+            <span class="form-label">当前状态</span>
+            <span id="sSSHDetected" class="mono-value">检测中…</span>
+          </div>
+          <div class="form-row">
+            <label class="form-label" for="sSSHPath">自定义路径</label>
+            <input id="sSSHPath" class="form-input form-input-mono" type="text" placeholder="留空自动查找 ssh.exe" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+
+        <div class="settings-section-label">配置迁移与备份</div>
+        <div class="form-group">
+          <div class="form-row">
+            <div>
+              <div class="form-label-main">导入 / 导出隧道配置</div>
+              <div class="form-label-sub">兼容 macOS 版 tunnels.json（含旧版自动迁移）</div>
+            </div>
+            <div class="inline-actions">
+              <button id="btnImportJSON" class="btn-secondary btn-sm" type="button">导入</button>
+              <button id="btnExportJSON" class="btn-secondary btn-sm" type="button">导出</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <span class="form-label">配置目录</span>
+            <span id="sConfigDir" class="mono-value mono-truncate"></span>
+          </div>
+        </div>
+
+        <input id="importFileInput" type="file" accept=".json,application/json" class="hidden">
+
+        <div class="settings-footer-meta">
+          <span id="sVersionLabel">SSH Tunnel Manager</span>
+          <button id="btnQuitApp" class="btn-danger-text" type="button">退出应用并停止所有隧道</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Dialog -->
+  <div id="confirmBackdrop" class="sheet-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="alert-card">
+      <h3 id="confirmTitle" class="alert-title">删除这条隧道？</h3>
+      <p id="confirmMessage" class="alert-message">连接会停止，并释放它的端口。</p>
+      <div class="alert-actions">
+        <button id="btnConfirmCancel" class="btn-secondary" type="button">取消</button>
+        <button id="btnConfirmDelete" class="btn-danger" type="button">删除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Apple-style Subtle Floating Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
