@@ -45,6 +45,8 @@ ssh -N -L 15432:db.internal:5432 dev
 
 准备好 Bash 和 Go（版本见 [go.mod](go.mod)），在项目根目录运行 `bash build.sh`。脚本会生成图标和程序资源、运行测试，并将 Windows x64 可执行文件输出到 `dist/SSHTunnelManager.exe`。
 
+在 macOS 上运行 `bash build-macos.sh`。脚本会复用同一套 Go 隧道管理逻辑和前端 UI，使用 Cocoa 窗口与 WKWebView 打包为原生 `dist/SSHTunnelManager.app`，并同时生成 arm64 与 Intel 架构。
+
 构建依赖和缓存位于 `.isolated-env/`，可用 `bash cleanup-env.sh` 清理。
 
 </details>
