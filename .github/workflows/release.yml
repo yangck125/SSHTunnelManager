@@ -1,0 +1,66 @@
+name: Release
+
+# Pushing a tag like v1.2.3 builds the Windows x64 packages on a Windows runner and
+# publishes them as the latest GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # scripts/package-msi.py uses msilib, which was removed in Python 3.13.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Check version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $crate = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($tag -ne $crate) { throw "Tag v$tag does not match Cargo.toml version $crate" }
+          "VERSION=$tag" >> $env:GITHUB_ENV
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "SSH-Tunnel-Manager-$env:VERSION-Windows-x64"
+          New-Item -ItemType Directory -Force staging, out | Out-Null
+          Copy-Item target\release\SSHTunnelManager.exe staging\
+          python scripts\third-party-notices.py x86_64-pc-windows-msvc staging\THIRD-PARTY-NOTICES.txt
+          if ($LASTEXITCODE -ne 0) { throw "notices failed" }
+          Compress-Archive -Path staging\SSHTunnelManager.exe, staging\THIRD-PARTY-NOTICES.txt -DestinationPath "out\$name.zip"
+          python scripts\package-msi.py "out\$name.zip" $env:VERSION
+          if ($LASTEXITCODE -ne 0) { throw "MSI packaging failed" }
+          Get-ChildItem out
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          Windows x64. Download the MSI for a Start menu entry and automatic upgrades, or the ZIP for portable use. Requires Windows 10 or later; the window uses the WebView2 runtime that ships with Windows.
+
+          Installing the MSI over an earlier MSI install upgrades it in place. Tunnels and settings in ``%APPDATA%\SSHTunnelManager`` are kept.
+          "@
+          gh release create "${{ github.ref_name }}" (Get-ChildItem out\*).FullName `
+            --title "SSH Tunnel Manager $env:VERSION" --notes $notes --latest --verify-tag
