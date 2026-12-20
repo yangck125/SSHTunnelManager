@@ -43,10 +43,12 @@ ssh -N -L 15432:db.internal:5432 dev
 <details>
 <summary>从源码构建</summary>
 
-准备好 Bash 和 Go（版本见 [go.mod](go.mod)），在项目根目录运行 `bash build.sh`。脚本会生成图标和程序资源、运行测试，并将 Windows x64 可执行文件输出到 `dist/SSHTunnelManager.exe`。
+项目使用 Rust 编写（隧道管理、本地 API 与原生窗口），界面为 `web/` 下的网页，编译时嵌入程序。构建所需的 Rust 工具链、Windows 交叉链接器（llvm-mingw）和全部缓存都放在 `.isolated-env/`，不会改动系统环境。
 
-在 macOS 上运行 `bash build-macos.sh`。脚本会复用同一套 Go 隧道管理逻辑和前端 UI，使用 Cocoa 窗口与 WKWebView 打包为原生 `dist/SSHTunnelManager.app`，并同时生成 arm64 与 Intel 架构。
+- **Windows x64**：在 Linux 或 macOS 上运行 `bash build.sh`。脚本会准备隔离的工具链、运行测试，并输出 `dist/SSHTunnelManager.exe`（仅依赖 Windows 10+ 自带的系统 DLL，界面使用 WebView2）。
+- **macOS**：在 Mac 上运行 `bash build-macos.sh`，生成同时包含 arm64 与 Intel 架构的 `dist/SSHTunnelManager.app`（WKWebView 窗口 + 菜单栏图标）。
+- **开发调试**：`. ./env.sh` 后即可使用隔离环境中的 `cargo test`、`cargo run -- --preview-demo`。在 Linux 上程序以无窗口模式运行，并打印界面地址供浏览器打开。
 
-构建依赖和缓存位于 `.isolated-env/`，可用 `bash cleanup-env.sh` 清理。
+可用 `bash cleanup-env.sh` 清理隔离环境和构建产物。
 
 </details>

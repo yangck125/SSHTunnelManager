@@ -2,37 +2,32 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ISO_DIR="$ROOT_DIR/.isolated-env"
 DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/SSHTunnelManager.app"
 
-mkdir -p "$ISO_DIR/gopath" "$ISO_DIR/gomodcache" "$ISO_DIR/gocache" "$ISO_DIR/gotmp" "$DIST_DIR" "$ROOT_DIR/assets"
-export GOPATH="$ISO_DIR/gopath"
-export GOMODCACHE="$ISO_DIR/gomodcache"
-export GOCACHE="$ISO_DIR/gocache"
-export GOTMPDIR="$ISO_DIR/gotmp"
-export GOTELEMETRY=off
+cd "$ROOT_DIR"
+. ./env.sh
+ISO_DIR="$STM_ISO_DIR"
+mkdir -p "$DIST_DIR"
 
-echo "==> Generating embedded application icon..."
-(
-  cd "$ROOT_DIR/tools/genwinres"
-  go mod tidy
-  go run . "$ROOT_DIR/assets/app.ico" "$ROOT_DIR/rsrc_windows_amd64.syso" "$ROOT_DIR/web/app-icon.png"
-)
+echo "==> Preparing isolated Rust toolchain..."
+if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$ISO_DIR/rustup-init.sh"
+  sh "$ISO_DIR/rustup-init.sh" -y --no-modify-path --profile minimal --default-toolchain stable
+fi
+rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
 
 echo "==> Running unit tests..."
-(
-  cd "$ROOT_DIR"
-  go test ./...
-)
+cargo test --release --quiet
 
 echo "==> Building native macOS arm64 and x86_64 binaries..."
-(
-  cd "$ROOT_DIR"
-  CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$DIST_DIR/SSHTunnelManager-arm64" .
-  CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$DIST_DIR/SSHTunnelManager-amd64" .
-  lipo -create "$DIST_DIR/SSHTunnelManager-arm64" "$DIST_DIR/SSHTunnelManager-amd64" -output "$DIST_DIR/SSHTunnelManager"
-)
+export MACOSX_DEPLOYMENT_TARGET=11.0
+cargo build --release --target aarch64-apple-darwin
+cargo build --release --target x86_64-apple-darwin
+lipo -create \
+  target/aarch64-apple-darwin/release/SSHTunnelManager \
+  target/x86_64-apple-darwin/release/SSHTunnelManager \
+  -output "$DIST_DIR/SSHTunnelManager"
 
 echo "==> Packaging SSHTunnelManager.app..."
 rm -rf "$APP_DIR"

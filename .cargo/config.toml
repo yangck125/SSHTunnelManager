@@ -1,0 +1,8 @@
+# Cross-compiling to Windows uses the llvm-mingw toolchain that build.sh
+# downloads into .isolated-env/ (paths are relative to this file's parent dir).
+[target.x86_64-pc-windows-gnullvm]
+linker = ".isolated-env/llvm-mingw/bin/x86_64-w64-mingw32-clang"
+ar = ".isolated-env/llvm-mingw/bin/llvm-ar"
+# Link the LLVM unwinder and C runtime pieces statically so the .exe only
+# depends on DLLs that ship with Windows 10+.
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-static"]

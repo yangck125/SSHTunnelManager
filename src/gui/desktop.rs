@@ -1,0 +1,543 @@
+//! Windows (WebView2) and macOS (WKWebView) shell built on tao + wry + tray-icon.
+
+use super::{OnExit, Options};
+use crate::manager::{Manager, Phase, Snapshot};
+use crate::server::Hooks;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use tao::dpi::{LogicalSize, PhysicalPosition};
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
+use tao::window::{Theme, Window, WindowBuilder};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
+
+const TITLE: &str = "SSH Tunnel Manager";
+const MAX_TRAY_TUNNELS: usize = 24;
+
+enum UserEvent {
+    Show,
+    Quit,
+    Theme(String),
+    StateChanged,
+    Tray(TrayIconEvent),
+    Menu(MenuEvent),
+}
+
+pub struct Gui {
+    event_loop: EventLoop<UserEvent>,
+    proxy: Arc<Mutex<EventLoopProxy<UserEvent>>>,
+}
+
+impl Gui {
+    pub fn new() -> Gui {
+        let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+        let proxy = Arc::new(Mutex::new(event_loop.create_proxy()));
+        Gui { event_loop, proxy }
+    }
+
+    fn sender(&self) -> impl Fn(UserEvent) + Send + Sync + Clone + 'static {
+        let proxy = self.proxy.clone();
+        move |event| {
+            if let Ok(p) = proxy.lock() {
+                let _ = p.send_event(event);
+            }
+        }
+    }
+
+    pub fn hooks(&self) -> Hooks {
+        let (show, quit, theme) = (self.sender(), self.sender(), self.sender());
+        Hooks {
+            on_theme_changed: Some(Arc::new(move |t| theme(UserEvent::Theme(t)))),
+            on_quit: Some(Arc::new(move || quit(UserEvent::Quit))),
+            on_show: Some(Arc::new(move || show(UserEvent::Show))),
+        }
+    }
+
+    pub fn run(self, opts: Options, on_exit: OnExit) {
+        let send = self.sender();
+        #[allow(unused_mut)]
+        let Gui { mut event_loop, .. } = self;
+
+        #[cfg(target_os = "macos")]
+        {
+            use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+            event_loop.set_activation_policy(ActivationPolicy::Accessory);
+        }
+
+        let tray_send = send.clone();
+        TrayIconEvent::set_event_handler(Some(move |e| tray_send(UserEvent::Tray(e))));
+        let menu_send = send.clone();
+        MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| menu_send(UserEvent::Menu(e)))));
+        let state_send = send.clone();
+        opts.manager.on_change(move || state_send(UserEvent::StateChanged));
+
+        let window = Rc::new(build_window(&event_loop));
+        let mut web_context = WebContext::new(webview_data_dir());
+        let theme = opts.manager.settings().theme;
+        let webview = build_webview(&window, &mut web_context, &opts.url, is_dark(&window, &theme));
+
+        let mut app = App {
+            window,
+            webview,
+            _web_context: web_context,
+            tray: None,
+            tray_key: String::new(),
+            url: opts.url,
+            mgr: opts.manager,
+            theme,
+            on_exit,
+            quitting: false,
+        };
+        let start_minimized = opts.start_minimized;
+
+        event_loop.run(move |event, _target, control_flow| {
+            *control_flow = ControlFlow::Wait;
+            match event {
+                Event::NewEvents(StartCause::Init) => {
+                    #[cfg(target_os = "macos")]
+                    install_app_menu();
+                    app.apply_theme();
+                    app.tray = build_tray(&app.mgr.snapshot());
+                    app.tray_key.clear();
+                    app.refresh_tray();
+                    if !start_minimized {
+                        app.show();
+                    }
+                }
+                Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                    if !app.quitting && app.mgr.settings().minimize_to_tray {
+                        app.hide();
+                    } else {
+                        app.quit(control_flow);
+                    }
+                }
+                Event::WindowEvent { event: WindowEvent::ThemeChanged(_), .. } => app.apply_theme(),
+                #[cfg(target_os = "macos")]
+                Event::Reopen { .. } => app.show(),
+                Event::UserEvent(UserEvent::Show) => app.show(),
+                Event::UserEvent(UserEvent::Quit) => app.quit(control_flow),
+                Event::UserEvent(UserEvent::Theme(t)) => {
+                    app.theme = t;
+                    app.apply_theme();
+                }
+                Event::UserEvent(UserEvent::StateChanged) => app.refresh_tray(),
+                Event::UserEvent(UserEvent::Tray(e)) => match e {
+                    TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
+                    | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => app.show(),
+                    _ => {}
+                },
+                Event::UserEvent(UserEvent::Menu(e)) => app.handle_menu(e.id().as_ref(), control_flow),
+                Event::LoopDestroyed => (app.on_exit)(),
+                _ => {}
+            }
+        });
+    }
+}
+
+struct App {
+    window: Rc<Window>,
+    webview: Option<WebView>,
+    _web_context: WebContext,
+    tray: Option<TrayIcon>,
+    tray_key: String,
+    url: String,
+    mgr: Manager,
+    theme: String,
+    on_exit: OnExit,
+    quitting: bool,
+}
+
+impl App {
+    fn show(&mut self) {
+        let Some(webview) = &self.webview else {
+            // WebView runtime missing: fall back to the default browser.
+            open_external(&self.url);
+            return;
+        };
+        #[cfg(windows)]
+        {
+            use wry::{MemoryUsageLevel, WebViewExtWindows};
+            let _ = webview.set_memory_usage_level(MemoryUsageLevel::Normal);
+        }
+        let _ = webview.set_visible(true);
+        self.window.set_visible(true);
+        if self.window.is_minimized() {
+            self.window.set_minimized(false);
+        }
+        self.window.set_focus();
+    }
+
+    /// Hides to the tray and lets the web engine trim memory while nobody looks at it.
+    fn hide(&mut self) {
+        self.window.set_visible(false);
+        if let Some(webview) = &self.webview {
+            let _ = webview.set_visible(false);
+            #[cfg(windows)]
+            {
+                use wry::{MemoryUsageLevel, WebViewExtWindows};
+                let _ = webview.set_memory_usage_level(MemoryUsageLevel::Low);
+            }
+        }
+    }
+
+    fn quit(&mut self, control_flow: &mut ControlFlow) {
+        if self.quitting {
+            return;
+        }
+        self.quitting = true;
+        self.window.set_visible(false);
+        self.tray = None;
+        // Blocks until every ssh process exited and released its ports.
+        (self.on_exit)();
+        *control_flow = ControlFlow::Exit;
+    }
+
+    fn apply_theme(&self) {
+        let pref = match self.theme.as_str() {
+            "dark" => Some(Theme::Dark),
+            "light" => Some(Theme::Light),
+            _ => None,
+        };
+        self.window.set_theme(pref);
+        let dark = is_dark(&self.window, &self.theme);
+        #[cfg(windows)]
+        set_caption_color(&self.window, dark);
+        if let Some(webview) = &self.webview {
+            let _ = webview.set_background_color(background(dark));
+        }
+    }
+
+    fn refresh_tray(&mut self) {
+        let Some(tray) = &self.tray else { return };
+        let snap = self.mgr.snapshot();
+        let key = tray_key(&snap);
+        if key == self.tray_key {
+            return;
+        }
+        self.tray_key = key;
+        let _ = tray.set_tooltip(Some(tooltip(&snap)));
+        tray.set_menu(Some(Box::new(tray_menu(&snap))));
+    }
+
+    fn handle_menu(&mut self, id: &str, control_flow: &mut ControlFlow) {
+        match id {
+            "open" => self.show(),
+            "hide" => self.hide(),
+            "quit" => self.quit(control_flow),
+            "connect-all" => {
+                let _ = self.mgr.connect_all();
+            }
+            "disconnect-all" => {
+                let _ = self.mgr.disconnect_all();
+            }
+            _ => {
+                if let Some(tunnel_id) = id.strip_prefix("tunnel:") {
+                    let enabled = self.mgr.snapshot().tunnels.iter().find(|t| t.id == tunnel_id).map(|t| t.enabled);
+                    if let Some(enabled) = enabled {
+                        let _ = self.mgr.set_enabled(tunnel_id, !enabled);
+                    }
+                    // Force a rebuild so the check mark reflects the real state.
+                    self.tray_key.clear();
+                    self.refresh_tray();
+                }
+            }
+        }
+    }
+}
+
+fn build_window(event_loop: &EventLoop<UserEvent>) -> Window {
+    let builder = WindowBuilder::new().with_title(TITLE).with_visible(false);
+
+    #[cfg(windows)]
+    let builder = {
+        use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+        let icon = tao::window::Icon::from_resource(1, None).ok();
+        builder
+            .with_window_classname("SSHTunnelManagerMainWnd")
+            .with_window_icon(icon)
+            .with_inner_size(LogicalSize::new(760.0, 620.0))
+            .with_min_inner_size(LogicalSize::new(520.0, 420.0))
+    };
+
+    #[cfg(target_os = "macos")]
+    let builder = {
+        use tao::dpi::LogicalPosition;
+        use tao::platform::macos::WindowBuilderExtMacOS;
+        builder
+            .with_inner_size(LogicalSize::new(1040.0, 760.0))
+            .with_min_inner_size(LogicalSize::new(760.0, 520.0))
+            .with_titlebar_transparent(true)
+            .with_title_hidden(true)
+            .with_fullsize_content_view(true)
+            // Vertically align the traffic lights with the web toolbar buttons.
+            .with_traffic_light_inset(LogicalPosition::new(20.0, 22.0))
+            .with_automatic_window_tabbing(false)
+            // Minimizing would leave a Dock tile for a menu-bar app; Cmd+M hides instead.
+            .with_minimizable(false)
+    };
+
+    let window = builder.build(event_loop).expect("create main window");
+    if let Some(monitor) = window.current_monitor() {
+        let (m, pos, w) = (monitor.size(), monitor.position(), window.outer_size());
+        let x = pos.x + (m.width as i32 - w.width as i32).max(0) / 2;
+        let y = pos.y + (m.height as i32 - w.height as i32).max(0) / 2;
+        window.set_outer_position(PhysicalPosition::new(x, y));
+    }
+    window
+}
+
+fn webview_data_dir() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")?;
+        let dir = std::path::PathBuf::from(base).join("SSHTunnelManager").join("WebView2");
+        let _ = std::fs::create_dir_all(&dir);
+        Some(dir)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+fn is_local(url: &str) -> bool {
+    let rest = url.strip_prefix("http://").unwrap_or("");
+    rest.starts_with("127.0.0.1:") || rest.starts_with("localhost:") || url.starts_with("about:") || url.starts_with("data:")
+}
+
+/// Lets a mouse-down on empty toolbar space drag the window (macOS has no native title bar here).
+#[cfg(target_os = "macos")]
+const DRAG_SCRIPT: &str = r#"
+document.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || e.detail > 1 || e.clientY > 44) return;
+  if (e.target.closest('button, a, input, select, textarea, label, [role="button"], [contenteditable]')) return;
+  window.ipc.postMessage('drag');
+}, true);
+"#;
+
+fn build_webview(window: &Rc<Window>, context: &mut WebContext, url: &str, dark: bool) -> Option<WebView> {
+    let builder = WebViewBuilder::new_with_web_context(context)
+        .with_url(url)
+        .with_background_color(background(dark))
+        .with_devtools(false)
+        .with_hotkeys_zoom(false)
+        .with_navigation_handler(|target| {
+            if is_local(&target) {
+                return true;
+            }
+            open_external(&target);
+            false
+        })
+        .with_new_window_req_handler(|target, _| {
+            if !is_local(&target) {
+                open_external(&target);
+            }
+            NewWindowResponse::Deny
+        })
+        .with_download_started_handler(|_url, path| {
+            #[cfg(target_os = "macos")]
+            if let Some(dest) = downloads_destination(path) {
+                *path = dest;
+            }
+            let _ = path;
+            true
+        });
+
+    #[cfg(windows)]
+    let builder = {
+        use wry::WebViewBuilderExtWindows;
+        builder.with_default_context_menus(false)
+    };
+
+    #[cfg(target_os = "macos")]
+    let builder = {
+        let drag_window = window.clone();
+        builder.with_initialization_script(DRAG_SCRIPT).with_ipc_handler(move |req| {
+            if req.body() == "drag" {
+                let _ = drag_window.drag_window();
+            }
+        })
+    };
+
+    builder.build(&**window).ok()
+}
+
+/// ~/Downloads/<name>, numbered so an existing export is never overwritten.
+#[cfg(target_os = "macos")]
+fn downloads_destination(suggested: &std::path::Path) -> Option<std::path::PathBuf> {
+    let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join("Downloads");
+    let name = suggested.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "tunnels.json".into());
+    let (stem, ext) = name.rsplit_once('.').map_or((name.clone(), String::new()), |(s, e)| (s.to_string(), format!(".{e}")));
+    let mut candidate = dir.join(&name);
+    let mut n = 2;
+    while candidate.exists() {
+        candidate = dir.join(format!("{stem} {n}{ext}"));
+        n += 1;
+    }
+    Some(candidate)
+}
+
+fn background(dark: bool) -> (u8, u8, u8, u8) {
+    if dark { (28, 28, 30, 255) } else { (245, 245, 247, 255) }
+}
+
+fn is_dark(window: &Window, pref: &str) -> bool {
+    match pref {
+        "dark" => true,
+        "light" => false,
+        _ => window.theme() == Theme::Dark,
+    }
+}
+
+#[cfg(windows)]
+fn set_caption_color(window: &Window, dark: bool) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute};
+    let color: u32 = if dark { 0x001E1C1C } else { 0x00FFFFFF };
+    unsafe {
+        DwmSetWindowAttribute(window.hwnd() as _, DWMWA_CAPTION_COLOR as u32, &color as *const u32 as *const _, 4);
+    }
+}
+
+pub fn open_external(url: &str) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (verb, target) = (wide("open"), wide(url));
+        unsafe {
+            ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+    }
+}
+
+fn status_label(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Connected => "已连接",
+        Phase::Connecting => "连接中",
+        Phase::Waiting => "等待重试",
+        Phase::Stopping => "停止中",
+        Phase::Stopped => "已停止",
+    }
+}
+
+fn tooltip(snap: &Snapshot) -> String {
+    if !snap.online {
+        format!("{TITLE} · 网络已断开")
+    } else if snap.connected_count > 0 {
+        format!("{TITLE} · {}/{} 已连接", snap.connected_count, snap.tunnels.len())
+    } else if !snap.tunnels.is_empty() {
+        format!("{TITLE} · {} 条隧道已停止", snap.tunnels.len())
+    } else {
+        TITLE.to_string()
+    }
+}
+
+fn header(snap: &Snapshot) -> String {
+    if !snap.online {
+        format!("{TITLE} · 等待网络恢复")
+    } else if snap.tunnels.is_empty() {
+        format!("{TITLE} · 无隧道")
+    } else {
+        format!("{TITLE} · {}/{} 已连接", snap.connected_count, snap.tunnels.len())
+    }
+}
+
+/// Everything the tray shows; the menu is rebuilt only when this changes.
+fn tray_key(snap: &Snapshot) -> String {
+    let mut key = format!("{}|{}|", header(snap), snap.active_count);
+    for t in snap.tunnels.iter().take(MAX_TRAY_TUNNELS) {
+        key.push_str(&format!("{}\u{1}{}\u{1}{}\u{1}{:?}\u{2}", t.id, t.display_name, t.enabled, t.status.phase));
+    }
+    key
+}
+
+fn tray_menu(snap: &Snapshot) -> Menu {
+    let menu = Menu::new();
+    let _ = menu.append(&MenuItem::with_id("header", header(snap), false, None));
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    for t in snap.tunnels.iter().take(MAX_TRAY_TUNNELS) {
+        let label = format!("{}  ({})", t.display_name, status_label(t.status.phase));
+        let _ = menu.append(&CheckMenuItem::with_id(format!("tunnel:{}", t.id), label, true, t.enabled, None));
+    }
+    if !snap.tunnels.is_empty() {
+        let _ = menu.append(&PredefinedMenuItem::separator());
+        if snap.active_count > 0 {
+            let _ = menu.append(&MenuItem::with_id("disconnect-all", "全部断开", true, None));
+        } else {
+            let _ = menu.append(&MenuItem::with_id("connect-all", "全部连接", true, None));
+        }
+    }
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&MenuItem::with_id("open", "打开主窗口", true, None));
+    let _ = menu.append(&MenuItem::with_id("quit", "退出", true, None));
+    menu
+}
+
+fn build_tray(snap: &Snapshot) -> Option<TrayIcon> {
+    let builder = TrayIconBuilder::new()
+        .with_tooltip(tooltip(snap))
+        .with_menu(Box::new(tray_menu(snap)))
+        .with_menu_on_left_click(false);
+
+    #[cfg(windows)]
+    let builder = match tray_icon::Icon::from_resource(1, None) {
+        Ok(icon) => builder.with_icon(icon),
+        Err(_) => builder,
+    };
+
+    #[cfg(target_os = "macos")]
+    let builder = {
+        const SIZE: u32 = 36;
+        match tray_icon::Icon::from_rgba(super::icon::tunnel_glyph_rgba(SIZE), SIZE, SIZE) {
+            Ok(icon) => builder.with_icon_templated(icon).with_autosave_name("SSHTunnelManager"),
+            Err(_) => builder,
+        }
+    };
+
+    builder.build().ok()
+}
+
+/// macOS application menu: About, Edit (so Cmd+C/V/X/A work in the web view), window and quit items.
+#[cfg(target_os = "macos")]
+fn install_app_menu() {
+    use tray_icon::menu::{AboutMetadata, Submenu, accelerator::Accelerator};
+    let app_menu = Submenu::new("SSH Tunnel Manager", true);
+    let about = AboutMetadata {
+        name: Some(TITLE.into()),
+        version: Some(env!("CARGO_PKG_VERSION").into()),
+        ..Default::default()
+    };
+    let hide: Accelerator = "CmdOrCtrl+M".parse().unwrap();
+    let quit: Accelerator = "CmdOrCtrl+Q".parse().unwrap();
+    let _ = app_menu.append_items(&[
+        &PredefinedMenuItem::about(Some("关于 SSH Tunnel Manager"), Some(about)),
+        &PredefinedMenuItem::separator(),
+        &PredefinedMenuItem::close_window(Some("关闭窗口")),
+        &MenuItem::with_id("hide", "隐藏窗口", true, Some(hide)),
+        &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("quit", "退出 SSH Tunnel Manager", true, Some(quit)),
+    ]);
+    let edit = Submenu::new("编辑", true);
+    let _ = edit.append_items(&[
+        &PredefinedMenuItem::undo(Some("撤销")),
+        &PredefinedMenuItem::redo(Some("重做")),
+        &PredefinedMenuItem::separator(),
+        &PredefinedMenuItem::cut(Some("剪切")),
+        &PredefinedMenuItem::copy(Some("拷贝")),
+        &PredefinedMenuItem::paste(Some("粘贴")),
+        &PredefinedMenuItem::select_all(Some("全选")),
+    ]);
+    let menu = Menu::new();
+    let _ = menu.append_items(&[&app_menu, &edit]);
+    menu.init_for_nsapp();
+    // The menu must outlive the event loop.
+    std::mem::forget(menu);
+}
