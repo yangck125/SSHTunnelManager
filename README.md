@@ -67,14 +67,19 @@ ssh -N -L 15432:db.internal:5432 dev
 
 项目使用 Rust 编写，界面是 `web/` 下的静态网页，编译时嵌入程序。Windows 版用 WebView2，macOS 版用 WKWebView。
 
-构建脚本会把 Rust 工具链、llvm-mingw 交叉链接器和全部缓存放进仓库下的 `.isolated-env/`，不会改动系统环境。删除 `.isolated-env/` 和 `target/` 即可完全清理。
+构建脚本会把 Rust 工具链、缓存（以及交叉编译用的 llvm-mingw）放进仓库下的 `.isolated-env/`，不会改动系统环境。删除 `.isolated-env/` 和 `target/` 即可完全清理。生成的 exe 只依赖 Windows 10 自带的系统 DLL。
+
+**在 Windows 上构建**：需要安装 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)，并勾选「使用 C++ 的桌面开发」。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # 输出 dist\SSHTunnelManager.exe
+```
+
+**在 Linux 或 macOS 上交叉编译 Windows 版，或构建 macOS 版**：
 
 ```sh
-# Windows x64：在 Linux 或 macOS 上交叉编译，输出 dist/SSHTunnelManager.exe
-bash scripts/build-windows.sh
-
-# macOS：在 Mac 上运行，输出 dist/SSHTunnelManager.app（arm64 + x86_64）
-bash scripts/build-macos.sh
+bash scripts/build-windows.sh   # 输出 dist/SSHTunnelManager.exe
+bash scripts/build-macos.sh     # 仅限 Mac，输出 dist/SSHTunnelManager.app（arm64 + x86_64）
 ```
 
 开发时可以直接使用隔离环境里的 `cargo`：

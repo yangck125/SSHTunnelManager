@@ -57,9 +57,6 @@ objc2-app-kit = "0.3"
 [patch.crates-io]
 webview2-com-sys = { path = "vendor/webview2-com-sys" }
 
-[build-dependencies]
-embed-resource = "3"
-
 [profile.release]
 opt-level = 3
 lto = "fat"

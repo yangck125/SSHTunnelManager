@@ -12,13 +12,9 @@ pub mod Microsoft {
                 mod windows_core {
                     macro_rules! link_webview2 {
                         ($library:literal $abi:literal fn $($function:tt)*) => (
-                            #[cfg_attr(
-                                target_env = "msvc",
-                                link(name = "WebView2LoaderStatic", kind = "static")
-                            )]
-                            // Patched for SSH Tunnel Manager: on GNU targets the loader
-                            // functions are implemented in Rust by the application
-                            // (src/webview2_loader.rs), so no WebView2Loader.dll is needed.
+                            // Patched for SSH Tunnel Manager: the loader functions are
+                        // implemented in Rust by the application (src/webview2_loader.rs),
+                        // so neither WebView2Loader.dll nor WebView2LoaderStatic.lib is linked.
                             extern $abi {
                                 pub fn $($function)*;
                             }

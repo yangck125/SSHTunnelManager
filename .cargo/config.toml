@@ -1,4 +1,14 @@
 # Link the C runtime statically so the Windows exe only depends on DLLs that ship
-# with Windows 10+. The linker (llvm-mingw) is set by scripts/env.sh.
+# with Windows 10+ (no VC++ redistributable, no MinGW runtime DLLs).
+
+# Native Windows build with Visual Studio Build Tools (rustup's default on Windows).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# Cross-compiling from Linux/macOS with llvm-mingw (linker is set by scripts/env.sh).
 [target.x86_64-pc-windows-gnullvm]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-static"]
+
+# MinGW-w64 (MSYS2 or similar).
+[target.x86_64-pc-windows-gnu]
 rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=-static"]
