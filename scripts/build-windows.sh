@@ -40,7 +40,7 @@ cp "target/$TARGET/release/SSHTunnelManager.exe" "$ROOT_DIR/dist/SSHTunnelManage
 
 # Fail loudly if the exe would need a DLL that Windows does not ship.
 deps=$(llvm-objdump -p "$ROOT_DIR/dist/SSHTunnelManager.exe" | awk '/DLL Name:/ {print tolower($3)}' | sort -u)
-unexpected=$(echo "$deps" | grep -vE '^(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|comctl32|comdlg32|dwmapi|uxtheme|shlwapi|ws2_32|iphlpapi|powrprof|bcrypt|bcryptprimitives|ntdll|userenv|version|winmm|imm32|crypt32|secur32|propsys|dbghelp|uiautomationcore|api-ms-win-[a-z0-9-]+)\.dll$' || true)
+unexpected=$(echo "$deps" | grep -vE '^(kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|combase|msimg32|comctl32|comdlg32|dwmapi|uxtheme|shlwapi|ws2_32|iphlpapi|powrprof|bcrypt|bcryptprimitives|ntdll|userenv|version|winmm|imm32|crypt32|secur32|propsys|dbghelp|uiautomationcore|api-ms-win-[a-z0-9-]+)\.dll$' || true)
 if [ -n "$unexpected" ]; then
   echo "Unexpected DLL dependencies:" >&2
   echo "$unexpected" >&2
