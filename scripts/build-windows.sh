@@ -3,19 +3,16 @@
 # All toolchains, caches and downloads stay inside .isolated-env/.
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$(dirname "$0")/env.sh"
+ROOT_DIR="$STM_ROOT"
 cd "$ROOT_DIR"
-. ./env.sh
 mkdir -p "$ROOT_DIR/dist"
 
 TARGET=x86_64-pc-windows-gnullvm
 LLVM_MINGW_VERSION=20261215
 
 echo "==> [1/4] Preparing isolated Rust toolchain..."
-if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$STM_ISO_DIR/rustup-init.sh"
-  sh "$STM_ISO_DIR/rustup-init.sh" -y --no-modify-path --profile minimal --default-toolchain stable
-fi
+stm_ensure_rust
 rustup target add "$TARGET" >/dev/null
 
 echo "==> [2/4] Preparing llvm-mingw cross linker..."

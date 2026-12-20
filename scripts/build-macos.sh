@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Builds a universal (arm64 + x86_64) SSHTunnelManager.app. Run on macOS.
+. "$(dirname "$0")/env.sh"
+ROOT_DIR="$STM_ROOT"
 DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/SSHTunnelManager.app"
-
 cd "$ROOT_DIR"
-. ./env.sh
 ISO_DIR="$STM_ISO_DIR"
 mkdir -p "$DIST_DIR"
 
 echo "==> Preparing isolated Rust toolchain..."
-if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$ISO_DIR/rustup-init.sh"
-  sh "$ISO_DIR/rustup-init.sh" -y --no-modify-path --profile minimal --default-toolchain stable
-fi
+stm_ensure_rust
 rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
 
 echo "==> Running unit tests..."

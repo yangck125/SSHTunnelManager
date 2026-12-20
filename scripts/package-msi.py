@@ -1,3 +1,7 @@
+"""Wraps a portable release ZIP (SSHTunnelManager.exe + THIRD-PARTY-NOTICES.txt) into an MSI.
+
+usage: python scripts/package-msi.py <SSHTunnelManager-x.y.z-windows-x64.zip> <x.y.z>   (Windows, Python <= 3.12)
+"""
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory

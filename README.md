@@ -6,16 +6,30 @@
   <img src="assets/preview.png" width="800" alt="SSH Tunnel Manager 主界面，PostgreSQL 和 Dev Proxy 已连接，Webhook Preview 已关闭">
 </p>
 
+## 功能
+
+- 用表单或直接粘贴 `ssh` 命令创建隧道，支持 `-L`、`-R`、`-D`，以及 `-J`、`-i` 等常用参数。
+- 连接断开后自动重连；Windows 上网络恢复或设备唤醒后会立即重连。
+- 关闭窗口后隧道继续在后台运行，可在托盘（Windows）或菜单栏（macOS）中单独开关。
+- 每条隧道有独立日志，帮助排查端口占用、认证失败和主机指纹问题。
+- 单个可执行文件，无需额外运行库。
+
 ## 安装
 
-从 [GitHub Releases](https://github.com/yangck125/SSHTunnelManager/releases/latest) 选择适合你的 Windows x64 软件包。
+### Windows
+
+从 [GitHub Releases](https://github.com/yangck125/SSHTunnelManager/releases/latest) 下载 Windows x64 软件包。需要 Windows 10 或更高版本，界面使用系统自带的 WebView2。
 
 | 软件包 | 使用方式 |
 | --- | --- |
 | 安装版（MSI） | 双击安装，然后从开始菜单打开 **SSH Tunnel Manager**。 |
 | 便携版（ZIP） | 解压后直接运行 `SSHTunnelManager.exe`。 |
 
-应用使用 OpenSSH 客户端。你可以启用系统自带的 OpenSSH，也可以在「设置」中指定 `ssh.exe` 的路径。
+### macOS
+
+目前需要[从源码构建](#从源码构建)，支持 macOS 11 及以上的 Apple 芯片和 Intel 机型。
+
+应用调用系统的 OpenSSH 客户端。Windows 10/11 和 macOS 自带 OpenSSH；也可以在「设置」中指定 `ssh` 的路径。
 
 ## 通过 SSH 访问内网数据库
 
@@ -34,21 +48,54 @@ ssh -N -L 15432:db.internal:5432 dev
 
 ## 日常使用
 
-- **整理隧道**　拖动卡片调整顺序，点击转发地址即可复制。按 `Ctrl+F` 搜索名称、主机或端口。
-- **后台运行**　关闭窗口后，隧道继续运行。右键点击托盘图标，可以单独开关隧道或批量连接、断开。
-- **恢复连接**　网络恢复或设备唤醒后，应用会尝试重连。退出程序时断开所有隧道，下次启动时恢复退出前开启的连接。
-- **排查问题**　在卡片的「更多操作」中选择「查看日志」，检查端口占用、密钥认证或主机指纹问题。
-- **迁移配置**　在「设置」中导入或导出 `tunnels.json`。默认配置文件位于 `%APPDATA%\SSHTunnelManager\tunnels.json`。
+- **整理隧道**　拖动卡片调整顺序，点击转发地址即可复制。按 `Ctrl+F`（macOS 为 `⌘F`）搜索名称、主机或端口。
+- **后台运行**　关闭窗口后隧道继续运行。点击托盘或菜单栏图标，可以单独开关隧道或批量连接、断开。
+- **恢复连接**　退出程序时断开所有隧道，下次启动时恢复退出前开启的连接。
+- **排查问题**　在卡片的「更多操作」中选择「查看日志」。
+- **迁移配置**　在「设置」中导入或导出 `tunnels.json`。
 
-<details>
-<summary>从源码构建</summary>
+配置文件位置：
 
-项目使用 Rust 编写（隧道管理、本地 API 与原生窗口），界面为 `web/` 下的网页，编译时嵌入程序。构建所需的 Rust 工具链、Windows 交叉链接器（llvm-mingw）和全部缓存都放在 `.isolated-env/`，不会改动系统环境。
+| 系统 | 目录 |
+| --- | --- |
+| Windows | `%APPDATA%\SSHTunnelManager\` |
+| macOS | `~/Library/Application Support/SSHTunnelManager/` |
 
-- **Windows x64**：在 Linux 或 macOS 上运行 `bash build.sh`。脚本会准备隔离的工具链、运行测试，并输出 `dist/SSHTunnelManager.exe`（仅依赖 Windows 10+ 自带的系统 DLL，界面使用 WebView2）。
-- **macOS**：在 Mac 上运行 `bash build-macos.sh`，生成同时包含 arm64 与 Intel 架构的 `dist/SSHTunnelManager.app`（WKWebView 窗口 + 菜单栏图标）。
-- **开发调试**：`. ./env.sh` 后即可使用隔离环境中的 `cargo test`、`cargo run -- --preview-demo`。在 Linux 上程序以无窗口模式运行，并打印界面地址供浏览器打开。
+## 从源码构建
 
-可用 `bash cleanup-env.sh` 清理隔离环境和构建产物。
+项目使用 Rust 编写，界面是 `web/` 下的静态网页，编译时嵌入程序。Windows 版用 WebView2，macOS 版用 WKWebView。
 
-</details>
+构建脚本会把 Rust 工具链、llvm-mingw 交叉链接器和全部缓存放进仓库下的 `.isolated-env/`，不会改动系统环境。删除 `.isolated-env/` 和 `target/` 即可完全清理。
+
+```sh
+# Windows x64：在 Linux 或 macOS 上交叉编译，输出 dist/SSHTunnelManager.exe
+bash scripts/build-windows.sh
+
+# macOS：在 Mac 上运行，输出 dist/SSHTunnelManager.app（arm64 + x86_64）
+bash scripts/build-macos.sh
+```
+
+开发时可以直接使用隔离环境里的 `cargo`：
+
+```sh
+. scripts/env.sh
+cargo test
+cargo run -- --preview-demo    # 使用演示数据，不读写真实配置
+```
+
+在 Linux 上程序没有原生窗口，会打印界面地址，用浏览器打开即可调试。
+
+### 目录结构
+
+```
+src/            Rust 源码
+  sshcmd/         解析和校验 ssh 命令
+  manager.rs      隧道生命周期、自动重连
+  process/        启动和清理 ssh 子进程
+  server.rs       供界面调用的本地 HTTP API
+  gui/            窗口、托盘和菜单栏
+web/            界面（HTML、CSS、JavaScript）
+assets/         图标和截图
+vendor/         修改过的 webview2-com-sys，让 exe 不依赖 WebView2Loader.dll
+scripts/        构建和打包脚本
+```
