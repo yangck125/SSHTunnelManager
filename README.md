@@ -27,7 +27,7 @@
 
 ### macOS
 
-从 [v1.0.0 Release](https://github.com/yangck125/SSHTunnelManager/releases/tag/v1.0.0) 下载 `SSHTunnelManager-1.0.0-macOS.zip`。解压后将 `SSHTunnelManager.app` 拖入「应用程序」文件夹即可。该软件包支持 macOS 11 及以上的 Apple 芯片和 Intel 机型。
+从 [GitHub Releases](https://github.com/yangck125/SSHTunnelManager/releases/latest) 下载 `SSHTunnelManager-<版本>-macOS.zip`。解压后将 `SSHTunnelManager.app` 拖入「应用程序」文件夹。应用未经公证，首次打开时请右键点击应用并选择「打开」。该软件包支持 macOS 11 及以上的 Apple 芯片和 Intel 机型。
 
 应用默认驻留在顶部菜单栏，点击菜单栏图标打开主窗口，关闭窗口后隧道继续运行。程序坞不会显示应用图标。
 
