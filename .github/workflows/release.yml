@@ -1,22 +1,33 @@
 name: Release
 
-# Pushing a tag like v1.2.3 builds the Windows x64 packages on a Windows runner and
-# publishes them as the latest GitHub release.
+# Pushing a tag like v1.2.3 builds the Windows and macOS packages and publishes them as
+# the latest GitHub release. Run it manually with an existing tag to rebuild that
+# release's packages (files with the same name are replaced).
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, e.g. v1.1.0"
+        required: true
 
 permissions:
   contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
 
       # scripts/package-msi.py uses msilib, which was removed in Python 3.13.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -28,7 +39,7 @@ jobs:
       - name: Check version
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $tag = $env:TAG.TrimStart('v')
           $crate = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           if ($tag -ne $crate) { throw "Tag v$tag does not match Cargo.toml version $crate" }
           "VERSION=$tag" >> $env:GITHUB_ENV
@@ -52,15 +63,58 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "MSI packaging failed" }
           Get-ChildItem out
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out/*
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Build universal app
+        run: bash scripts/build-macos.sh
+
+      - name: Package
+        run: |
+          version="${TAG#v}"
+          mkdir -p staging out
+          ditto dist/SSHTunnelManager.app staging/SSHTunnelManager.app
+          . scripts/env.sh
+          python3 scripts/third-party-notices.py aarch64-apple-darwin staging/THIRD-PARTY-NOTICES.txt
+          (cd staging && zip -qry "../out/SSHTunnelManager-$version-macOS.zip" SSHTunnelManager.app THIRD-PARTY-NOTICES.txt)
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: out/*
+
+  publish:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: out
+          merge-multiple: true
+
       - name: Publish release
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $notes = @"
-          Windows x64. Download the MSI for a Start menu entry and automatic upgrades, or the ZIP for portable use. Requires Windows 10 or later; the window uses the WebView2 runtime that ships with Windows.
+          ls -l out
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            cat > notes.md <<'EOF'
+          **Windows x64** (Windows 10 or later): download the MSI for a Start menu entry and in-place upgrades, or the ZIP for portable use. Tunnels and settings in `%APPDATA%\SSHTunnelManager` are kept when upgrading.
 
-          Installing the MSI over an earlier MSI install upgrades it in place. Tunnels and settings in ``%APPDATA%\SSHTunnelManager`` are kept.
-          "@
-          gh release create "${{ github.ref_name }}" (Get-ChildItem out\*).FullName `
-            --title "SSH Tunnel Manager $env:VERSION" --notes $notes --latest --verify-tag
+          **macOS** (macOS 11 or later, Apple silicon and Intel): unzip and drag `SSHTunnelManager.app` to Applications. The app is not notarized; on first launch, right-click it and choose **Open**. It lives in the menu bar.
+          EOF
+            gh release create "$TAG" out/* --title "SSH Tunnel Manager ${TAG#v}" --notes-file notes.md --latest --verify-tag
+          fi
