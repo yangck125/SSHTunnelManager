@@ -103,6 +103,6 @@ src/            Rust 源码
   gui/            窗口、托盘和菜单栏
 web/            界面（HTML、CSS、JavaScript）
 assets/         图标和截图
-vendor/         修改过的 webview2-com-sys，让 exe 不依赖 WebView2Loader.dll
+vendor/         Windows WebView2 相关依赖
 scripts/        构建和打包脚本
 ```
