@@ -461,8 +461,18 @@ fn tray_menu(snap: &Snapshot) -> Menu {
         }
         let _ = menu.append(&PredefinedMenuItem::separator());
     }
-    let _ = menu.append(&MenuItem::with_id("open", "打开主窗口", true, None));
+    // Short tunnel names would leave the menu cramped, so it gets a minimum width. Win32 menus
+    // have no such setting: trailing em spaces widen one item to 15 em instead.
+    let open = if cfg!(windows) { format!("打开主窗口{}", "\u{2003}".repeat(10)) } else { "打开主窗口".into() };
+    let _ = menu.append(&MenuItem::with_id("open", open, true, None));
     let _ = menu.append(&MenuItem::with_id("quit", "退出", true, None));
+    #[cfg(target_os = "macos")]
+    {
+        use tray_icon::menu::ContextMenu;
+        // SAFETY: ns_menu() returns the NSMenu owned by `menu`, which outlives this borrow.
+        let ns_menu = unsafe { &*menu.ns_menu().cast::<objc2_app_kit::NSMenu>() };
+        ns_menu.setMinimumWidth(240.0);
+    }
     menu
 }
 
