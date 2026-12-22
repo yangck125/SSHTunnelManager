@@ -114,7 +114,7 @@ jobs:
             cat > notes.md <<'EOF'
           **Windows x64** (Windows 10 or later): download the MSI for a Start menu entry and in-place upgrades, or the ZIP for portable use. Tunnels and settings in `%APPDATA%\SSHTunnelManager` are kept when upgrading.
 
-          **macOS** (macOS 11 or later, Apple silicon and Intel): unzip and drag `SSHTunnelManager.app` to Applications. The app is not notarized; on first launch, right-click it and choose **Open**. It lives in the menu bar.
+          **macOS** (macOS 11 or later, Apple silicon and Intel): unzip and drag `SSHTunnelManager.app` to Applications. The app is not notarized; if macOS blocks the first launch, allow it under **System Settings → Privacy & Security → Open Anyway**. It lives in the menu bar.
           EOF
             gh release create "$TAG" out/* --title "SSH Tunnel Manager ${TAG#v}" --notes-file notes.md --latest --verify-tag
           fi
