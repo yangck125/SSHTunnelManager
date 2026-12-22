@@ -128,26 +128,34 @@ const FORBIDDEN_OPTIONS: &[&str] = &[
     "permitlocalcommand",
 ];
 
-const SHELL_OPERATOR_MSG: &str = "请输入 SSH 命令本身，不要加 shell 运算符。";
-const UNTERMINATED_MSG: &str = "命令中的引号或反斜杠没有结束。";
-const MUST_START_WITH_SSH: &str = "命令必须以 ssh 开头。";
+fn shell_operator_msg() -> String {
+    tr!("请输入 SSH 命令本身，不要加 shell 运算符。", "Enter only the SSH command, without shell operators.")
+}
+
+fn unterminated_msg() -> String {
+    tr!("命令中的引号或反斜杠没有结束。", "The command has an unclosed quote or a trailing backslash.")
+}
+
+fn must_start_with_ssh() -> String {
+    tr!("命令必须以 ssh 开头。", "The command must start with ssh.")
+}
 
 /// Validates and parses a user-provided SSH command string.
 pub fn parse(raw: &str) -> Result<SshCommand, CommandError> {
     if raw.contains('\0') {
-        return cmd_err("命令不能包含空字符。");
+        return cmd_err(tr!("命令不能包含空字符。", "The command cannot contain null characters."));
     }
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return cmd_err(MUST_START_WITH_SSH);
+        return cmd_err(must_start_with_ssh());
     }
     let tokens = tokenize(trimmed)?;
     let Some(head) = tokens.first() else {
-        return cmd_err(MUST_START_WITH_SSH);
+        return cmd_err(must_start_with_ssh());
     };
     let head = head.to_lowercase();
     if head != "ssh" && head != "ssh.exe" {
-        return cmd_err(MUST_START_WITH_SSH);
+        return cmd_err(must_start_with_ssh());
     }
 
     let mut destination = String::new();
@@ -169,18 +177,19 @@ pub fn parse(raw: &str) -> Result<SshCommand, CommandError> {
 
         if !end_of_opts && tok.starts_with('-') {
             if tok == "-" {
-                return cmd_err("不支持单独的 -。");
+                return cmd_err(tr!("不支持单独的 -。", "A lone - is not supported."));
             }
             if tok.starts_with("--") {
-                return cmd_err(format!("不支持 SSH 参数 {tok}。"));
+                return cmd_err(tr!("不支持 SSH 参数 {tok}。", "SSH option {tok} is not supported."));
             }
             let cluster: Vec<char> = tok[1..].chars().collect();
             let mut j = 0;
             while j < cluster.len() {
                 let ch = cluster[j];
                 if FORBIDDEN_FLAGS.contains(ch) {
-                    return cmd_err(format!(
-                        "不支持 SSH 参数 -{ch}：应用需要直接管理前台 SSH 隧道，不支持后台运行、远程命令或复用控制命令。"
+                    return cmd_err(tr!(
+                        "不支持 SSH 参数 -{ch}：应用需要直接管理前台 SSH 隧道，不支持后台运行、远程命令或复用控制命令。",
+                        "SSH option -{ch} is not supported: the app runs SSH tunnels in the foreground, so background mode, remote commands and connection sharing are not available."
                     ));
                 }
                 if BOOL_FLAGS.contains(ch) {
@@ -195,13 +204,13 @@ pub fn parse(raw: &str) -> Result<SshCommand, CommandError> {
                         cluster[j + 1..].iter().collect()
                     } else {
                         if i + 1 >= args.len() {
-                            return cmd_err(format!("-{ch} 缺少参数。"));
+                            return cmd_err(tr!("-{ch} 缺少参数。", "-{ch} needs a value."));
                         }
                         i += 1;
                         args[i].clone()
                     };
                     if value.trim().is_empty() {
-                        return cmd_err(format!("-{ch} 的参数不能为空。"));
+                        return cmd_err(tr!("-{ch} 的参数不能为空。", "The value of -{ch} cannot be empty."));
                     }
                     let opt = SshOption { flag: format!("-{ch}"), value };
                     validate_option(&opt, &mut forwards)?;
@@ -210,7 +219,7 @@ pub fn parse(raw: &str) -> Result<SshCommand, CommandError> {
                     options.push(opt);
                     break;
                 }
-                return cmd_err(format!("不支持 SSH 参数 -{ch}。"));
+                return cmd_err(tr!("不支持 SSH 参数 -{ch}。", "SSH option -{ch} is not supported."));
             }
             i += 1;
             continue;
@@ -219,16 +228,25 @@ pub fn parse(raw: &str) -> Result<SshCommand, CommandError> {
         if destination.is_empty() {
             destination = tok.clone();
         } else {
-            return cmd_err("只支持一个 SSH 目标；请移除远程命令或 shell 运算符。");
+            return cmd_err(tr!(
+                "只支持一个 SSH 目标；请移除远程命令或 shell 运算符。",
+                "Only one SSH destination is supported. Remove any remote command or shell operators."
+            ));
         }
         i += 1;
     }
 
     if destination.is_empty() {
-        return cmd_err("请填写 SSH 目标，例如 user@server 或 ~/.ssh/config 中的别名。");
+        return cmd_err(tr!(
+            "请填写 SSH 目标，例如 user@server 或 ~/.ssh/config 中的别名。",
+            "Enter an SSH destination, such as user@server or an alias from ~/.ssh/config."
+        ));
     }
     if forwards.is_empty() {
-        return cmd_err("请在命令中添加端口，例如 -L 8080:localhost:80 或 -D 1080。");
+        return cmd_err(tr!(
+            "请在命令中添加端口，例如 -L 8080:localhost:80 或 -D 1080。",
+            "Add a port to forward, such as -L 8080:localhost:80 or -D 1080."
+        ));
     }
 
     // Reject duplicate local listening ports (-L and -D).
@@ -248,7 +266,7 @@ pub fn parse(raw: &str) -> Result<SshCommand, CommandError> {
             .iter()
             .any(|(b, p)| *p == port && (*b == bind || b == "*" || bind == "*"));
         if clash {
-            return cmd_err("同一命令重复使用了本地端口。");
+            return cmd_err(tr!("同一命令重复使用了本地端口。", "The command uses the same local port more than once."));
         }
         seen_local.push((bind, port));
     }
@@ -272,11 +290,15 @@ fn validate_option(opt: &SshOption, forwards: &mut Vec<Forward>) -> Result<(), C
         "-D" => forwards.push(parse_forward_spec('D', &opt.value)?),
         "-o" => {
             let Some((key, value)) = opt.configuration() else {
-                return cmd_err("-o 需要选项名和取值，例如 -o AddressFamily=inet。");
+                return cmd_err(tr!(
+                    "-o 需要选项名和取值，例如 -o AddressFamily=inet。",
+                    "-o needs a name and a value, such as -o AddressFamily=inet."
+                ));
             };
             if FORBIDDEN_OPTIONS.contains(&key.as_str()) {
-                return cmd_err(format!(
-                    "不支持 -o {key}：应用需要直接管理前台 SSH 隧道，不支持后台运行、远程命令或复用控制命令。"
+                return cmd_err(tr!(
+                    "不支持 -o {key}：应用需要直接管理前台 SSH 隧道，不支持后台运行、远程命令或复用控制命令。",
+                    "-o {key} is not supported: the app runs SSH tunnels in the foreground, so background mode, remote commands and connection sharing are not available."
                 ));
             }
             match key.as_str() {
@@ -312,7 +334,7 @@ fn normalize_config_forward_spec(v: &str) -> String {
 pub fn parse_forward_spec(flag: char, spec: &str) -> Result<Forward, CommandError> {
     let spec = spec.trim();
     if spec.is_empty() {
-        return cmd_err(format!("-{flag} 的参数不能为空。"));
+        return cmd_err(tr!("-{flag} 的参数不能为空。", "The value of -{flag} cannot be empty."));
     }
     let parts = split_forward_spec(spec)?;
 
@@ -320,7 +342,10 @@ pub fn parse_forward_spec(flag: char, spec: &str) -> Result<Forward, CommandErro
         let (bind, port) = match parts.as_slice() {
             [port] => (String::new(), parse_port(port)?),
             [bind, port] => (bind.clone(), parse_port(port)?),
-            _ => return cmd_err("请使用 TCP 端口格式：[绑定地址:]端口。"),
+            _ => return cmd_err(tr!(
+                "请使用 TCP 端口格式：[绑定地址:]端口。",
+                "Use the TCP port format [bind_address:]port."
+            )),
         };
         return Ok(Forward {
             kind: ForwardKind::Dynamic,
@@ -337,12 +362,15 @@ pub fn parse_forward_spec(flag: char, spec: &str) -> Result<Forward, CommandErro
     let (bind, listen, host, target) = match parts.as_slice() {
         [l, h, t] => ("", l.as_str(), h.as_str(), t.as_str()),
         [b, l, h, t] => (b.as_str(), l.as_str(), h.as_str(), t.as_str()),
-        _ => return cmd_err("请使用 TCP 端口格式：[绑定地址:]端口:目标主机:目标端口。"),
+        _ => return cmd_err(tr!(
+            "请使用 TCP 端口格式：[绑定地址:]端口:目标主机:目标端口。",
+            "Use the TCP port format [bind_address:]port:host:hostport."
+        )),
     };
     let listen_port = parse_port(listen)?;
     let target_host = host.trim();
     if target_host.is_empty() {
-        return cmd_err("转发目标主机不能为空。");
+        return cmd_err(tr!("转发目标主机不能为空。", "The target host cannot be empty."));
     }
     let target_port = parse_port(target)?;
     Ok(Forward {
@@ -365,14 +393,14 @@ fn split_forward_spec(spec: &str) -> Result<Vec<String>, CommandError> {
         match ch {
             '[' => {
                 if in_bracket {
-                    return cmd_err("IPv6 地址格式无效。");
+                    return cmd_err(tr!("IPv6 地址格式无效。", "Invalid IPv6 address."));
                 }
                 in_bracket = true;
                 cur.push(ch);
             }
             ']' => {
                 if !in_bracket {
-                    return cmd_err("IPv6 地址缺少左方括号。");
+                    return cmd_err(tr!("IPv6 地址缺少左方括号。", "The IPv6 address is missing its opening bracket."));
                 }
                 in_bracket = false;
                 cur.push(ch);
@@ -382,7 +410,7 @@ fn split_forward_spec(spec: &str) -> Result<Vec<String>, CommandError> {
         }
     }
     if in_bracket {
-        return cmd_err("IPv6 地址缺少右方括号。");
+        return cmd_err(tr!("IPv6 地址缺少右方括号。", "The IPv6 address is missing its closing bracket."));
     }
     parts.push(cur);
     Ok(parts)
@@ -391,11 +419,11 @@ fn split_forward_spec(spec: &str) -> Result<Vec<String>, CommandError> {
 pub(crate) fn parse_port(s: &str) -> Result<u16, CommandError> {
     let s = s.trim();
     if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
-        return cmd_err(format!("无法识别端口：{s}"));
+        return cmd_err(tr!("无法识别端口：{s}", "Not a valid port: {s}"));
     }
     match s.parse::<u32>() {
         Ok(p) if (1..=65535).contains(&p) => Ok(p as u16),
-        _ => cmd_err(format!("端口必须在 1–65535 之间：{s}")),
+        _ => cmd_err(tr!("端口必须在 1–65535 之间：{s}", "Ports must be between 1 and 65535: {s}")),
     }
 }
 
@@ -431,7 +459,7 @@ pub fn tokenize(input: &str) -> Result<Vec<String>, CommandError> {
             }
             if ch == '\\' {
                 let Some(&next) = runes.get(i + 1) else {
-                    return cmd_err(UNTERMINATED_MSG);
+                    return cmd_err(unterminated_msg());
                 };
                 // Only unescape a quote, or a backslash right before a quote, so paths stay intact.
                 if next == '"' {
@@ -454,8 +482,8 @@ pub fn tokenize(input: &str) -> Result<Vec<String>, CommandError> {
         }
 
         match ch {
-            '|' | ';' | '&' | '>' | '<' | '`' | '\n' | '\r' => return cmd_err(SHELL_OPERATOR_MSG),
-            '$' if runes.get(i + 1) == Some(&'(') => return cmd_err(SHELL_OPERATOR_MSG),
+            '|' | ';' | '&' | '>' | '<' | '`' | '\n' | '\r' => return cmd_err(shell_operator_msg()),
+            '$' if runes.get(i + 1) == Some(&'(') => return cmd_err(shell_operator_msg()),
             _ => {}
         }
 
@@ -474,7 +502,7 @@ pub fn tokenize(input: &str) -> Result<Vec<String>, CommandError> {
             '"' => in_double = true,
             '\\' => {
                 let Some(&next) = runes.get(i + 1) else {
-                    return cmd_err(UNTERMINATED_MSG);
+                    return cmd_err(unterminated_msg());
                 };
                 // Escaped whitespace or quote drops the backslash; otherwise keep the path separator.
                 if next.is_whitespace() || next == '"' || next == '\'' {
@@ -490,7 +518,7 @@ pub fn tokenize(input: &str) -> Result<Vec<String>, CommandError> {
     }
 
     if in_single || in_double {
-        return cmd_err(UNTERMINATED_MSG);
+        return cmd_err(unterminated_msg());
     }
     if has_token {
         tokens.push(cur);

@@ -5,9 +5,19 @@ use std::path::{Path, PathBuf};
 use tokio::process::{Child, Command};
 
 #[cfg(windows)]
-pub const SSH_MISSING: &str = "未找到 ssh.exe，请安装 Windows OpenSSH 客户端或在设置中指定 ssh.exe 路径";
+pub fn ssh_missing() -> String {
+    tr!(
+        "未找到 ssh.exe，请安装 Windows OpenSSH 客户端或在设置中指定 ssh.exe 路径",
+        "ssh.exe was not found. Install the Windows OpenSSH client or set the path to ssh.exe in Settings"
+    )
+}
 #[cfg(not(windows))]
-pub const SSH_MISSING: &str = "未找到 ssh，请安装 OpenSSH 客户端或在设置中指定 ssh 路径";
+pub fn ssh_missing() -> String {
+    tr!(
+        "未找到 ssh，请安装 OpenSSH 客户端或在设置中指定 ssh 路径",
+        "ssh was not found. Install the OpenSSH client or set the path to ssh in Settings"
+    )
+}
 
 fn is_file(p: &Path) -> bool {
     p.metadata().map(|m| !m.is_dir()).unwrap_or(false)
@@ -252,14 +262,20 @@ mod imp {
         let stderr = String::from_utf8_lossy(&out.stderr);
         // errAEEventNotPermitted: the user declined to let the app control Terminal.
         if stderr.contains("-1743") {
-            return Err("没有控制「终端」的权限，请在「系统设置 → 隐私与安全性 → 自动化」中允许".into());
+            return Err(tr!(
+                "没有控制「终端」的权限，请在「系统设置 → 隐私与安全性 → 自动化」中允许",
+                "No permission to control Terminal. Allow it in System Settings → Privacy & Security → Automation"
+            ));
         }
-        Err(format!("无法打开终端：{}", stderr.trim()))
+        Err(tr!("无法打开终端：{}", "Could not open a terminal: {}", stderr.trim()))
     }
 
     #[cfg(not(target_os = "macos"))]
     pub fn open_terminal_with_command(_cmd: &str) -> Result<(), String> {
-        Err("当前系统不支持自动打开终端，请复制登录命令手动运行".into())
+        Err(tr!(
+            "当前系统不支持自动打开终端，请复制登录命令手动运行",
+            "Opening a terminal is not supported on this system. Copy the login command and run it yourself"
+        ))
     }
 }
 

@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div id="app" class="app-shell">
+  <!-- Shown by app.js once the language is known. -->
+  <div id="app" class="app-shell hidden">
     <svg width="0" height="0" class="hidden" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
       <symbol id="settingsIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
@@ -288,6 +289,14 @@
 
         <div class="settings-section-label">通用</div>
         <div class="form-group">
+          <div class="form-row">
+            <span class="form-label">语言</span>
+            <div class="segmented segmented-sm" role="radiogroup" aria-label="语言">
+              <button class="seg-btn" type="button" data-language="system">跟随系统</button>
+              <button class="seg-btn" type="button" data-language="zh">中文</button>
+              <button class="seg-btn" type="button" data-language="en">English</button>
+            </div>
+          </div>
           <div class="form-row">
             <div>
               <div class="form-label-main" data-platform-text="closeToTray">关闭窗口时保持后台运行</div>

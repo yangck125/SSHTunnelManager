@@ -1,110 +1,121 @@
 <h1 align="center">SSH Tunnel Manager</h1>
 
-<p align="center">在一个窗口里管理 SSH 本地转发、远程转发和 SOCKS5 代理。</p>
+<p align="center">A lightweight graphical SSH tunnel manager</p>
 
 <p align="center">
-  <img src="assets/preview.png" width="800" alt="SSH Tunnel Manager 主界面，PostgreSQL 和 Dev Proxy 已连接，Webhook Preview 已关闭">
+  <img src="assets/preview.png" width="800" alt="Main window with the PostgreSQL and Dev Proxy tunnels connected and Webhook Preview turned off">
 </p>
 
-## 功能
+## Features
 
-- 用表单或直接粘贴 `ssh` 命令创建隧道，支持 `-L`、`-R`、`-D`，以及 `-J`、`-i` 等常用参数。
-- 连接断开后自动重连；Windows 上网络恢复或设备唤醒后会立即重连。
-- 关闭窗口后隧道继续在后台运行，可在托盘（Windows）或菜单栏（macOS）中单独开关。
-- 每条隧道有独立日志，帮助排查端口占用、认证失败和主机指纹问题。
-- 单个可执行文件，无需额外运行库。
+- Local (`-L`), remote (`-R`) and dynamic SOCKS5 (`-D`) forwarding.
+- Create a tunnel from a form or by pasting an `ssh` command. Common options such as `-J` and `-i` are supported.
+- Reconnects automatically when a connection drops.
+- Keeps tunnels running after the window is closed, with a tray (Windows) or menu bar (macOS) icon to control them.
+- Separate logs for each tunnel, to help track down port conflicts, authentication failures and host key problems.
+- Uses the system OpenSSH client, so aliases, keys and jump hosts in `~/.ssh/config` work as usual.
 
-## 安装
+The interface is available in English and Simplified Chinese. It follows the system language by default and can be changed in **Settings**.
+
+## Installation
+
+Download the latest version from [GitHub Releases](https://github.com/yangck125/SSHTunnelManager/releases/latest).
 
 ### Windows
 
-从 [GitHub Releases](https://github.com/yangck125/SSHTunnelManager/releases/latest) 下载 Windows x64 软件包。需要 Windows 10 或更高版本，界面使用系统自带的 WebView2。
+Requires 64-bit Windows 10 or later.
 
-| 软件包 | 使用方式 |
+| Package | Usage |
 | --- | --- |
-| 安装版（MSI） | 双击安装，然后从开始菜单打开 **SSH Tunnel Manager**。 |
-| 便携版（ZIP） | 解压后直接运行 `SSHTunnelManager.exe`。 |
+| Installer (`.msi`) | Run it, then open **SSH Tunnel Manager** from the Start menu. |
+| Portable (`.zip`) | Extract it and run `SSHTunnelManager.exe`. |
+
+The window uses Microsoft Edge WebView2, which is included with Windows 11 and most Windows 10 installations. Without it, the interface opens in your default browser.
 
 ### macOS
 
-从 [GitHub Releases](https://github.com/yangck125/SSHTunnelManager/releases/latest) 下载 `SSHTunnelManager-<版本>-macOS.zip`。解压后将 `SSHTunnelManager.app` 拖入「应用程序」文件夹。应用未经公证，首次打开若被系统拦截，请到「系统设置 → 隐私与安全性」点击「仍要打开」（macOS 14 及更早版本也可以右键点击应用并选择「打开」）。该软件包支持 macOS 11 及以上的 Apple 芯片和 Intel 机型。
+Requires macOS 11 or later, on Apple silicon or Intel.
 
-应用默认驻留在顶部菜单栏，点击菜单栏图标打开主窗口，关闭窗口后隧道继续运行。程序坞不会显示应用图标。
+1. Extract `SSHTunnelManager-<version>-macOS.zip` and move `SSHTunnelManager.app` to **Applications**.
+2. Open the app. It is not notarized, so macOS may block the first launch. If it does, go to **System Settings → Privacy & Security** and click **Open Anyway**. On macOS 14 or earlier, you can also right-click the app and choose **Open**.
 
-应用调用系统的 OpenSSH 客户端。Windows 10/11 和 macOS 自带 OpenSSH；也可以在「设置」中指定 `ssh` 的路径。
+The app lives in the menu bar and does not appear in the Dock.
 
-## 通过 SSH 访问内网数据库
+## Getting started
 
-截图中的 **PostgreSQL** 通过 SSH 主机 `dev` 访问内网数据库 `db.internal:5432`。你可以用已有的 SSH 别名和数据库地址试一遍。
+Tunnels run in the background and cannot prompt for a password. Before adding one, set up key-based login (a key file or `ssh-agent`) and run `ssh <host>` once in a terminal to accept the host key.
 
-1. 在终端运行 `ssh dev`，确认能登录后输入 `exit` 退出。
-2. 点击「添加隧道」，选择「本地转发」。将 SSH 目标设为 `dev`，本地端口设为 `15432`。
-3. 将「服务器侧服务地址」设为 `db.internal`，「服务器侧端口」设为 `5432`。勾选「保存后立即连接」并保存。
-4. 卡片显示「已连接」后，在数据库客户端连接 `localhost:15432`。
-
-也可以选择「手动命令」，粘贴下面的命令来完成同样的配置。
+For example, to reach the database `db.internal:5432` through the SSH host `dev`, click **Add Tunnel**, open the **Command** tab and paste:
 
 ```sh
 ssh -N -L 15432:db.internal:5432 dev
 ```
 
-## 日常使用
+Select **Connect after saving** and click **Save**, then point your database client at `localhost:15432`.
 
-- **整理隧道**　拖动卡片调整顺序，点击转发地址即可复制。按 `Ctrl+F`（macOS 为 `⌘F`）搜索名称、主机或端口。
-- **后台运行**　关闭窗口后隧道继续运行。左键点击托盘或菜单栏图标打开主窗口，右键点击可以单独开关隧道或批量连接、断开。菜单中每条隧道前的圆点表示状态：绿色为已连接，橙色为连接中或等待，红色为出错，灰色空心为已停止。
-- **恢复连接**　退出程序时断开所有隧道，下次启动时恢复退出前开启的连接。
-- **排查问题**　在卡片的「更多操作」中选择「查看日志」。
-- **迁移配置**　在「设置」中导入或导出 `tunnels.json`。
+## Usage
 
-配置文件位置：
+- **Tray and menu bar:** Left-click the icon to open the window. Right-click it to switch individual tunnels, or all of them, on or off.
+- **Tunnel status:** In the tray menu, green means connected, orange means connecting or waiting, red means an error, and a gray ring means stopped.
+- **Organize:** Drag cards to reorder them and click a forwarding address to copy it. Press `Ctrl+F` (`⌘F` on macOS) to filter by name, host or port.
+- **Quit and restart:** Quitting the app closes all tunnels. Those that were on are restored the next time it starts.
+- **Move to another computer:** Import or export `tunnels.json` in **Settings**.
 
-| 系统 | 目录 |
+Configuration is stored in:
+
+| System | Directory |
 | --- | --- |
 | Windows | `%APPDATA%\SSHTunnelManager\` |
 | macOS | `~/Library/Application Support/SSHTunnelManager/` |
 
-## 从源码构建
+## Building from source
 
-项目使用 Rust 编写，界面是 `web/` 下的静态网页，编译时嵌入程序。Windows 版用 WebView2，macOS 版用 WKWebView。
+The app is written in Rust. Its interface is a static web page in `web/`, embedded at compile time.
 
-构建脚本会把 Rust 工具链、缓存（以及交叉编译用的 llvm-mingw）放进仓库下的 `.isolated-env/`，不会改动系统环境。删除 `.isolated-env/` 和 `target/` 即可完全清理。生成的 exe 只依赖 Windows 10 自带的系统 DLL。
+The build scripts download the Rust toolchain and everything else they need into `.isolated-env/` inside the repository. To clean up, delete `.isolated-env/`, `target/` and `dist/`.
 
-**在 Windows 上构建**：需要安装 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)，并勾选「使用 C++ 的桌面开发」。
+**Windows:** Install [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **Desktop development with C++** workload, then run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # 输出 dist\SSHTunnelManager.exe
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # dist\SSHTunnelManager.exe
 ```
 
-**在 Linux 或 macOS 上交叉编译 Windows 版，或构建 macOS 版**：
+**macOS:** Install the Xcode Command Line Tools (`xcode-select --install`), then run:
 
 ```sh
-bash scripts/build-windows.sh   # 输出 dist/SSHTunnelManager.exe
-bash scripts/build-macos.sh     # 仅限 Mac，输出 dist/SSHTunnelManager.app（arm64 + x86_64）
+bash scripts/build-macos.sh   # dist/SSHTunnelManager.app (universal)
 ```
 
-开发时可以直接使用隔离环境里的 `cargo`：
+**Windows build from Linux or macOS:**
+
+```sh
+bash scripts/build-windows.sh   # dist/SSHTunnelManager.exe
+```
+
+### Development
+
+On Linux or macOS, use the isolated toolchain directly:
 
 ```sh
 . scripts/env.sh
+stm_ensure_rust                # installs Rust on first use
 cargo test
-cargo run -- --preview-demo    # 使用演示数据，不读写真实配置
+cargo run -- --preview-demo    # demo data, does not touch your configuration
 ```
 
-在 Linux 上程序没有原生窗口，会打印界面地址，用浏览器打开即可调试。
-
-### 目录结构
+There is no native window on Linux. The app prints a local URL to open in a browser instead.
 
 ```
-src/            Rust 源码
-  sshcmd/         解析和校验 ssh 命令
-  manager.rs      隧道生命周期、自动重连
-  process/        启动和清理 ssh 子进程
-  server.rs       供界面调用的本地 HTTP API
-  gui/            窗口、托盘和菜单栏
-web/            界面（HTML、CSS、JavaScript）
-assets/         图标和截图
-vendor/         Windows WebView2 相关依赖
-scripts/        构建和打包脚本
+src/            Rust source
+  sshcmd/         parses and validates ssh commands
+  manager.rs      tunnel lifecycle and reconnection
+  process/        starts and cleans up ssh processes
+  server.rs       local HTTP API used by the interface
+  gui/            window, tray and menu bar
+web/            interface (HTML, CSS, JavaScript)
+assets/         icons and screenshot
+vendor/         patched WebView2 bindings for Windows
+scripts/        build and packaging scripts
 ```
 
 ## Contributors

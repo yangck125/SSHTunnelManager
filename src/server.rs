@@ -43,6 +43,7 @@ pub static ASSETS: &[Asset] = &[
     Asset { path: "index.html", mime: "text/html; charset=utf-8", body: include_bytes!("../web/index.html") },
     Asset { path: "styles.css", mime: "text/css; charset=utf-8", body: include_bytes!("../web/styles.css") },
     Asset { path: "app.js", mime: "text/javascript; charset=utf-8", body: include_bytes!("../web/app.js") },
+    Asset { path: "i18n.js", mime: "text/javascript; charset=utf-8", body: include_bytes!("../web/i18n.js") },
     Asset { path: "app-icon.png", mime: "image/png", body: include_bytes!(concat!(env!("OUT_DIR"), "/app-icon.png")) },
 ];
 
@@ -203,7 +204,7 @@ fn decode_body<T: DeserializeOwned>(body: &Bytes) -> Result<T, Response> {
         .into_iter::<T>()
         .next()
         .and_then(Result::ok)
-        .ok_or_else(|| bad_request("请求格式无效"))
+        .ok_or_else(|| bad_request(tr!("请求格式无效", "Invalid request")))
 }
 
 fn state_response(state: &AppState) -> Response {
@@ -412,7 +413,7 @@ async fn handle_import(
     body: Bytes,
 ) -> Response {
     if body.len() > MAX_IMPORT_BYTES {
-        return bad_request("导入文件过大（上限 4 MB）");
+        return bad_request(tr!("导入文件过大（上限 4 MB）", "The file is too large (4 MB at most)"));
     }
     let replace = query.get("replace").is_some_and(|v| v == "1");
     match state.mgr.import_tunnels(&body, replace) {

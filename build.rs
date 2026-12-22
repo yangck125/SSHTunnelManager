@@ -11,7 +11,7 @@ fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let ico_path = root.join("assets/app.ico");
     println!("cargo:rerun-if-changed=assets/app.ico");
-    for f in ["index.html", "styles.css", "app.js"] {
+    for f in ["index.html", "styles.css", "app.js", "i18n.js"] {
         println!("cargo:rerun-if-changed=web/{f}");
     }
 

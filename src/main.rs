@@ -1,5 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions), not(test)), windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
+
 mod autostart;
 mod config;
 mod gui;
@@ -42,19 +45,24 @@ fn parse_args() -> Result<Args, String> {
             "config-dir" => {
                 let value = match inline {
                     Some(v) => v,
-                    None => it.next().ok_or("--config-dir 需要一个目录")?.to_string_lossy().into_owned(),
+                    None => it.next().ok_or_else(|| tr!(
+                        "--config-dir 需要一个目录",
+                        "--config-dir needs a directory"
+                    ))?.to_string_lossy().into_owned(),
                 };
                 args.config_dir = Some(PathBuf::from(value));
             }
             // macOS may pass a process serial number when launched from Finder.
             n if n.starts_with("psn_") => {}
-            _ => return Err(format!("未知参数：{raw}")),
+            _ => return Err(tr!("未知参数：{raw}", "Unknown argument: {raw}")),
         }
     }
     Ok(args)
 }
 
 fn main() -> ExitCode {
+    // The saved language setting is applied once the configuration is loaded.
+    i18n::apply("system");
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {

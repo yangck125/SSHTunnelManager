@@ -183,7 +183,7 @@ async fn lifecycle_reconnect_sleep_and_delete() {
             Fake::new(
                 false,
                 Some(Duration::from_millis(10)),
-                ProcessResult { exit_code: 255, diagnostic: "SSH 认证失败，请检查密钥或 ssh-agent".into(), ..Default::default() },
+                ProcessResult { exit_code: 255, diagnostic: "SSH 认证失败，请检查密钥或 ssh-agent".to_string().into(), ..Default::default() },
             )
         } else {
             Fake::new(true, None, ProcessResult::default())
@@ -207,7 +207,7 @@ async fn lifecycle_reconnect_sleep_and_delete() {
     changes.mark_unchanged();
 
     mgr.set_sleeping(true);
-    assert!(wait_until(&mgr, |s| s.connected_count == 0 && s.tunnels[0].status.message == "系统休眠中").await);
+    assert!(wait_until(&mgr, |s| s.connected_count == 0 && s.tunnels[0].status.message.as_str() == "系统休眠中").await);
     mgr.set_sleeping(false);
     assert!(wait_until(&mgr, |s| s.connected_count == 1).await, "reconnects after wake");
 
@@ -245,8 +245,8 @@ async fn startup_timeout_and_spawn_failures_back_off() {
     mgr.save("ssh -N -D 1081 broken", "", None, Some(true)).unwrap();
     assert!(
         wait_until(&mgr, |s| {
-            s.tunnels[0].status.message == "SSH 连接超时 · 自动重试中"
-                && s.tunnels[1].status.message == "无法启动 SSH：boom · 自动重试中"
+            s.tunnels[0].status.message.as_str() == "SSH 连接超时 · 自动重试中"
+                && s.tunnels[1].status.message.as_str() == "无法启动 SSH：boom · 自动重试中"
                 && s.tunnels[1].log_count == 1
         })
         .await,
@@ -284,7 +284,7 @@ async fn move_import_export_and_offline_state() {
     mgr.set_online(false);
     mgr.set_enabled(&a, true).unwrap();
     let snap = mgr.snapshot();
-    assert_eq!(snap.tunnels[0].status.message, "等待网络恢复");
+    assert_eq!(snap.tunnels[0].status.message.as_str(), "等待网络恢复");
     assert!(!snap.online);
     assert_eq!(snap.active_count, 1);
     mgr.shutdown().await;

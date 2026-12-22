@@ -169,3 +169,22 @@ fn query_decoding() {
     assert_eq!(q["token"], "a+b c");
     assert_eq!(q["x"], "%zz");
 }
+
+/// Every Chinese text of the page must have an English entry in web/i18n.js.
+#[test]
+fn web_texts_are_translated() {
+    let (html, app) = (include_str!("../../web/index.html"), include_str!("../../web/app.js"));
+    let dictionary = include_str!("../../web/i18n.js");
+    let is_chinese = |s: &str| s.contains(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+    // Replaced at runtime by texts that include a shortcut, or the name of a language.
+    let exempt = ["添加隧道 (Ctrl+N)", "设置 (Ctrl+,)", "留空自动查找 ssh", "中文"];
+
+    let page = html.split(['<', '>', '"']).map(|s| s.trim().replace("&#10;", "\\n"));
+    // Text inside template literals has no quotes of its own, so this also catches a missing t().
+    let script = app.lines().filter(|l| !l.contains("showLoginHint =")).flat_map(|l| l.split(['"', '<', '>']));
+    let missing: Vec<String> = page
+        .chain(script.map(str::to_string))
+        .filter(|s| is_chinese(s) && !exempt.contains(&s.as_str()) && !dictionary.contains(&format!("\"{s}\": ")))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}

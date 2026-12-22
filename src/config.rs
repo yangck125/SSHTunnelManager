@@ -29,7 +29,7 @@ impl Tunnel {
         }
         match crate::sshcmd::parse(&self.command) {
             Ok(parsed) => parsed.destination,
-            Err(_) => "未命名隧道".to_string(),
+            Err(_) => tr!("未命名隧道", "Untitled tunnel"),
         }
     }
 }
@@ -38,6 +38,8 @@ impl Tunnel {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    /// "system", "zh" or "en".
+    pub language: String,
     /// "system", "light" or "dark".
     pub theme: String,
     /// Closing the window hides it to the tray/menu bar.
@@ -50,6 +52,7 @@ pub struct Settings {
 impl Settings {
     pub fn defaults() -> Settings {
         Settings {
+            language: "system".into(),
             theme: "system".into(),
             minimize_to_tray: true,
             launch_at_login: false,
@@ -57,14 +60,24 @@ impl Settings {
         }
     }
 
-    pub fn normalize_theme(&mut self) {
+    /// Replaces unknown or missing choices with "system".
+    pub fn normalize(&mut self) {
+        if !matches!(self.language.as_str(), "system" | "zh" | "en") {
+            self.language = "system".into();
+        }
         if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
             self.theme = "system".into();
         }
     }
 }
 
-const LOAD_FAILED: &str = "配置加载失败，原文件未改动：";
+fn load_failed(e: impl std::fmt::Display) -> String {
+    tr!("配置加载失败，原文件未改动：{e}", "Could not load the configuration. The original file was not changed: {e}")
+}
+
+fn not_an_object() -> String {
+    load_failed(tr!("条目不是 JSON 对象", "an entry is not a JSON object"))
+}
 
 pub struct Store {
     lock: Mutex<()>,
@@ -96,7 +109,7 @@ pub fn default_dir() -> io::Result<PathBuf> {
             return Ok(PathBuf::from(home).join(".config/SSHTunnelManager"));
         }
     }
-    Err(io::Error::new(io::ErrorKind::NotFound, "无法确定配置目录"))
+    Err(io::Error::new(io::ErrorKind::NotFound, "no configuration directory"))
 }
 
 pub fn create_private_dir(dir: &Path) -> io::Result<()> {
@@ -133,7 +146,7 @@ impl Store {
         let data = match fs::read(&self.tunnels_path) {
             Ok(d) => d,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(format!("{LOAD_FAILED}{e}")),
+            Err(e) => return Err(load_failed(e)),
         };
         let (tunnels, migrated) = decode_tunnels_json(&data)?;
         if migrated {
@@ -153,9 +166,15 @@ impl Store {
 
     fn save_tunnels_locked(&self, tunnels: &[Tunnel]) -> Result<(), String> {
         check_duplicate_ids(tunnels)?;
-        let mut data = serde_json::to_vec_pretty(tunnels).map_err(|e| format!("无法保存配置：{e}"))?;
+        let mut data = serde_json::to_vec_pretty(tunnels).map_err(|e| tr!(
+            "无法保存配置：{e}",
+            "Could not save the configuration: {e}"
+        ))?;
         data.push(b'\n');
-        write_atomic(&self.tunnels_path, &data).map_err(|e| format!("无法保存配置：{e}"))
+        write_atomic(&self.tunnels_path, &data).map_err(|e| tr!(
+            "无法保存配置：{e}",
+            "Could not save the configuration: {e}"
+        ))
     }
 
     /// Reads settings.json, or defaults when missing or unreadable.
@@ -166,7 +185,7 @@ impl Store {
         };
         match serde_json::from_slice::<Settings>(&data) {
             Ok(mut loaded) => {
-                loaded.normalize_theme();
+                loaded.normalize();
                 loaded
             }
             Err(_) => Settings::defaults(),
@@ -186,7 +205,7 @@ pub fn decode_tunnels_json(data: &[u8]) -> Result<(Vec<Tunnel>, bool), String> {
     if data.iter().all(u8::is_ascii_whitespace) {
         return Ok((Vec::new(), false));
     }
-    let items: Option<Vec<Value>> = serde_json::from_slice(data).map_err(|e| format!("{LOAD_FAILED}{e}"))?;
+    let items: Option<Vec<Value>> = serde_json::from_slice(data).map_err(load_failed)?;
     let items = items.unwrap_or_default();
     let mut tunnels = Vec::with_capacity(items.len());
     let mut migrated = false;
@@ -196,7 +215,7 @@ pub fn decode_tunnels_json(data: &[u8]) -> Result<(Vec<Tunnel>, bool), String> {
             raw = Value::Object(Default::default());
         }
         if !raw.is_object() {
-            return Err(format!("{LOAD_FAILED}条目不是 JSON 对象"));
+            return Err(not_an_object());
         }
         // Legacy wrapper items: {"kind":"divider"} or {"kind":"tunnel","tunnel":{...}}.
         match raw.get("kind").and_then(Value::as_str) {
@@ -208,7 +227,7 @@ pub fn decode_tunnels_json(data: &[u8]) -> Result<(Vec<Tunnel>, bool), String> {
                 if let Some(inner) = raw.get("tunnel") {
                     let inner = if inner.is_null() { Value::Object(Default::default()) } else { inner.clone() };
                     if !inner.is_object() {
-                        return Err(format!("{LOAD_FAILED}条目不是 JSON 对象"));
+                        return Err(not_an_object());
                     }
                     raw = inner;
                     migrated = true;
@@ -218,7 +237,7 @@ pub fn decode_tunnels_json(data: &[u8]) -> Result<(Vec<Tunnel>, bool), String> {
         }
 
         if raw.get("command").is_some() {
-            let tunnel: Tunnel = serde_json::from_value(raw).map_err(|e| format!("{LOAD_FAILED}{e}"))?;
+            let tunnel: Tunnel = serde_json::from_value(raw).map_err(load_failed)?;
             tunnels.push(tunnel);
             continue;
         }
@@ -265,9 +284,12 @@ struct LegacyTunnel {
 }
 
 fn decode_legacy_tunnel(raw: Value) -> Result<Tunnel, String> {
-    let lt: LegacyTunnel = serde_json::from_value(raw).map_err(|e| format!("{LOAD_FAILED}{e}"))?;
+    let lt: LegacyTunnel = serde_json::from_value(raw).map_err(load_failed)?;
     if lt.host.trim().is_empty() {
-        return Err("旧配置缺少 host 字段，原文件未被覆盖。".into());
+        return Err(tr!(
+            "旧配置缺少 host 字段，原文件未被覆盖。",
+            "The old configuration has no host field. The original file was not changed."
+        ));
     }
     let mut parts: Vec<String> = vec!["ssh".into(), "-N".into()];
     let mut push = |items: &[&str]| parts.extend(items.iter().map(|s| s.to_string()));
@@ -328,7 +350,10 @@ fn decode_legacy_tunnel(raw: Value) -> Result<Tunnel, String> {
                 }
                 push(&["-D", &spec]);
             }
-            _ => return Err("旧配置包含无法识别的转发类型，原文件未被覆盖。".into()),
+            _ => return Err(tr!(
+                "旧配置包含无法识别的转发类型，原文件未被覆盖。",
+                "The old configuration contains an unknown forwarding type. The original file was not changed."
+            )),
         }
     }
     let extra = lt.extra_ssh_arguments.trim();
@@ -349,7 +374,10 @@ fn check_duplicate_ids(tunnels: &[Tunnel]) -> Result<(), String> {
     let mut seen = std::collections::HashSet::with_capacity(tunnels.len());
     for t in tunnels {
         if !t.id.is_empty() && !seen.insert(t.id.as_str()) {
-            return Err("配置中存在重复 ID；为避免覆盖数据，已停止加载。".into());
+            return Err(tr!(
+                "配置中存在重复 ID；为避免覆盖数据，已停止加载。",
+                "The configuration contains duplicate IDs. Loading was stopped to avoid overwriting data."
+            ));
         }
     }
     Ok(())

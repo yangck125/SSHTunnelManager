@@ -1,5 +1,7 @@
 // SSH Tunnel Manager — Clean reactive Apple-style frontend (zero external JS dependencies)
 
+import { setLanguage, t } from "./i18n.js";
+
 const params = new URLSearchParams(window.location.search);
 const TOKEN = params.get("token") || "";
 
@@ -41,11 +43,23 @@ function platformText() {
 function applyPlatformText() {
   const text = platformText();
   document.querySelectorAll("[data-platform-text]").forEach((el) => {
-    el.textContent = text[el.dataset.platformText];
+    el.textContent = t(text[el.dataset.platformText]);
   });
-  $("sSSHPath").placeholder = `留空自动查找 ${text.sshName}`;
-  $("btnAddTunnel").title = `添加隧道 (${text.shortcut("N")})`;
-  $("btnSettings").title = `设置 (${text.shortcut(",")})`;
+  $("sSSHPath").placeholder = t("留空自动查找 {0}", text.sshName);
+  $("btnAddTunnel").title = t("添加隧道 ({0})", text.shortcut("N"));
+  $("btnSettings").title = t("设置 ({0})", text.shortcut(","));
+}
+
+let shownLanguage = null;
+
+/** Applies the language chosen by the server, which knows the system language. */
+function applyLanguage() {
+  if (appState.language === shownLanguage) return;
+  shownLanguage = appState.language;
+  setLanguage(shownLanguage);
+  applyPlatformText();
+  // Cards keep their translated labels, so build them again.
+  $("tunnelList").innerHTML = "";
 }
 
 let searchQuery = "";
@@ -89,7 +103,7 @@ async function api(path, options = {}) {
     data = { error: text };
   }
   if (!resp.ok) {
-    throw new Error((data && data.error) || `请求失败 (${resp.status})`);
+    throw new Error((data && data.error) || t("请求失败 ({0})", resp.status));
   }
   return data;
 }
@@ -125,7 +139,7 @@ function showToast(message) {
   toastTimer = setTimeout(() => el.classList.add("hidden"), 2200);
 }
 
-async function copyText(text, label = "已复制") {
+async function copyText(text, label = t(t("已复制"))) {
   try {
     await navigator.clipboard.writeText(text);
     showToast(label);
@@ -148,13 +162,13 @@ async function copyText(text, label = "已复制") {
 function formatUptime(connectedAtMs) {
   if (!connectedAtMs) return "";
   const sec = Math.max(0, Math.floor((Date.now() - connectedAtMs) / 1000));
-  if (sec < 60) return "刚刚连接";
+  if (sec < 60) return t("刚刚连接");
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} 分钟`;
+  if (min < 60) return t("{0} 分钟", min);
   const hr = Math.floor(min / 60);
   const remMin = min % 60;
-  if (hr < 24) return remMin > 0 ? `${hr} 小时 ${remMin} 分` : `${hr} 小时`;
-  return `${Math.floor(hr / 24)} 天`;
+  if (hr < 24) return remMin > 0 ? t("{0} 小时 {1} 分", hr, remMin) : t("{0} 小时", hr);
+  return t("{0} 天", Math.floor(hr / 24));
 }
 
 function escapeHTML(str) {
@@ -180,6 +194,7 @@ function render() {
   if (!appState) return;
   const { tunnels, settings, ssh, activeCount, errorMessage } = appState;
 
+  applyLanguage();
   applyTheme(settings?.theme || "system");
 
   // Batch connect/disconnect button
@@ -187,7 +202,7 @@ function render() {
   if (tunnels.length >= 2) {
     batchBtn.classList.remove("hidden");
     const anyEnabled = activeCount > 0;
-    batchBtn.title = anyEnabled ? "全部断开" : "全部连接";
+    batchBtn.title = anyEnabled ? t("全部断开") : t("全部连接");
     batchBtn.dataset.action = anyEnabled ? "disconnect" : "connect";
     batchBtn.innerHTML = anyEnabled
       ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1.2" fill="currentColor" stroke="none"/></svg>`
@@ -203,7 +218,7 @@ function render() {
     banner.innerHTML = `<span>${escapeHTML(errorMessage)}</span>`;
   } else if (ssh && !ssh.available) {
     banner.className = "banner warn";
-    banner.innerHTML = `<span>${platformText().sshMissing}</span>`;
+    banner.innerHTML = `<span>${t(platformText().sshMissing)}</span>`;
   } else {
     banner.classList.add("hidden");
   }
@@ -243,80 +258,80 @@ function renderTunnelList(tunnels) {
   const listEl = $("tunnelList");
   const q = searchQuery.trim().toLowerCase();
   const filtered = q
-    ? tunnels.filter((t) =>
-        (t.displayName || "").toLowerCase().includes(q) ||
-        (t.command || "").toLowerCase().includes(q) ||
-        (t.summary?.routeText || "").toLowerCase().includes(q)
+    ? tunnels.filter((tunnel) =>
+        (tunnel.displayName || "").toLowerCase().includes(q) ||
+        (tunnel.command || "").toLowerCase().includes(q) ||
+        (tunnel.summary?.routeText || "").toLowerCase().includes(q)
       )
     : tunnels;
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="empty-state" style="padding:36px 16px"><p class="empty-desc">没有匹配「${escapeHTML(searchQuery)}」的隧道。</p></div>`;
+    listEl.innerHTML = `<div class="empty-state" style="padding:36px 16px"><p class="empty-desc">${t("没有匹配「{0}」的隧道。", escapeHTML(searchQuery))}</p></div>`;
     return;
   }
 
   const cards = new Map(Array.from(listEl.children, card => [card.dataset.id, card]));
-  filtered.forEach((t, index) => {
-    const phase = t.status?.phase || "stopped";
-    const isErr = Boolean(t.status?.isError);
+  filtered.forEach((tunnel, index) => {
+    const phase = tunnel.status?.phase || "stopped";
+    const isErr = Boolean(tunnel.status?.isError);
     let dotCls = phase;
     if (isErr && phase !== "connecting") dotCls = "error";
 
-    const enabled = pendingToggles.get(t.id) ?? t.enabled;
+    const enabled = pendingToggles.get(tunnel.id) ?? tunnel.enabled;
     const switchPending = enabled && phase !== "connected";
-    const summary = t.summary || {};
-    const routeText = summary.valid ? summary.routeText : (summary.error || "命令需要检查");
-    const kindLabel = summary.valid ? summary.kindLabel : "需检查";
+    const summary = tunnel.summary || {};
+    const routeText = summary.valid ? summary.routeText : (summary.error || t("命令需要检查"));
+    const kindLabel = summary.valid ? summary.kindLabel : t("需检查");
 
     // Status subtitle
     let statusHTML = "";
     if (phase === "connected") {
-      const uptime = formatUptime(t.status.connectedAt);
-      statusHTML = `<span class="connection-meta">已连接${uptime ? " · " + escapeHTML(uptime) : ""}</span>`;
+      const uptime = formatUptime(tunnel.status.connectedAt);
+      statusHTML = `<span class="connection-meta">${t("已连接")}${uptime ? " · " + escapeHTML(uptime) : ""}</span>`;
     } else if (phase === "connecting" || phase === "stopping") {
-      const label = phase === "connecting" ? "连接中…" : "断开中…";
-      statusHTML = `<span class="connection-meta" title="${escapeHTML(t.status.message || label)}">${label}</span>`;
-    } else if (t.status?.message) {
-      const showLoginHint = (t.status.message || "").includes("认证") || (t.status.message || "").includes("主机密钥");
+      const label = phase === "connecting" ? t("连接中…") : t("断开中…");
+      statusHTML = `<span class="connection-meta" title="${escapeHTML(tunnel.status.message || label)}">${label}</span>`;
+    } else if (tunnel.status?.message) {
+      const showLoginHint = /认证|主机密钥|authentication|host key/.test(tunnel.status.message);
       statusHTML = `
         <div class="tunnel-status-line ${isErr ? "error" : "warn"}">
-          <span>${escapeHTML(t.status.message)}</span>
-          <button class="inline-link" type="button" data-act="logs" data-id="${escapeHTML(t.id)}">查看日志</button>
-          ${showLoginHint ? `<button class="inline-link" type="button" data-act="terminal" data-id="${escapeHTML(t.id)}">终端测试登录</button>` : ""}
+          <span>${escapeHTML(tunnel.status.message)}</span>
+          <button class="inline-link" type="button" data-act="logs" data-id="${escapeHTML(tunnel.id)}">${t("查看日志")}</button>
+          ${showLoginHint ? `<button class="inline-link" type="button" data-act="terminal" data-id="${escapeHTML(tunnel.id)}">${t("终端测试登录")}</button>` : ""}
         </div>`;
     }
 
     const inlineStatus = ["connected", "connecting", "stopping"].includes(phase);
     const detailsHTML = `
           <div class="tunnel-top">
-            <span class="status-dot ${dotCls}" title="${escapeHTML(t.status?.message || phase)}"></span>
-            <span class="tunnel-name">${escapeHTML(t.displayName)}</span>
+            <span class="status-dot ${dotCls}" title="${escapeHTML(tunnel.status?.message || phase)}"></span>
+            <span class="tunnel-name">${escapeHTML(tunnel.displayName)}</span>
             <span class="kind-badge ${badgeClassFor(summary)}">${escapeHTML(kindLabel)}</span>
             ${inlineStatus ? statusHTML : ""}
           </div>
           <div class="tunnel-meta">
-            <button class="route-pill" type="button" data-act="copy-endpoint" data-copy="${escapeHTML(summary.endpointCopy || t.command)}" title="${escapeHTML(summary.routeDetail || routeText)}&#10;点击复制${summary.primaryKind === "remote" ? "服务器端" : ""}地址 ${escapeHTML(summary.endpointCopy || t.command)}">
+            <button class="route-pill" type="button" data-act="copy-endpoint" data-copy="${escapeHTML(summary.endpointCopy || tunnel.command)}" title="${escapeHTML(summary.routeDetail || routeText)}&#10;${t(summary.primaryKind === "remote" ? "点击复制服务器端地址 {0}" : "点击复制地址 {0}", escapeHTML(summary.endpointCopy || tunnel.command))}">
               <span>${escapeHTML(routeText)}</span>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
             </button>
           </div>
           ${inlineStatus ? "" : statusHTML}`;
 
-    let card = cards.get(t.id);
+    let card = cards.get(tunnel.id);
     if (!card) {
       card = document.createElement("article");
       card.className = "tunnel-card";
-      card.dataset.id = t.id;
+      card.dataset.id = tunnel.id;
       card.innerHTML = `
         <div class="tunnel-main"></div>
         <div class="tunnel-controls">
           <div class="row-actions">
-            <button class="icon-btn" type="button" data-act="more" data-id="${escapeHTML(t.id)}" title="更多操作">
+            <button class="icon-btn" type="button" data-act="more" data-id="${escapeHTML(tunnel.id)}" title="${t("更多操作")}">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
             </button>
           </div>
           <label class="apple-switch">
-            <input type="checkbox" data-act="toggle" data-id="${escapeHTML(t.id)}">
+            <input type="checkbox" data-act="toggle" data-id="${escapeHTML(tunnel.id)}">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>`;
@@ -327,10 +342,10 @@ function renderTunnelList(tunnels) {
     }
     const toggle = card.querySelector(".apple-switch");
     toggle.classList.toggle("pending", switchPending);
-    toggle.title = enabled ? "断开连接" : "打开连接";
+    toggle.title = enabled ? t("断开连接") : t("打开连接");
     toggle.querySelector("input").checked = enabled;
     if (card !== listEl.children[index]) listEl.insertBefore(card, listEl.children[index] || null);
-    cards.delete(t.id);
+    cards.delete(tunnel.id);
   });
   for (const obsolete of cards.values()) obsolete.remove();
 }
@@ -484,7 +499,7 @@ $("tunnelList").addEventListener("click", (e) => {
 
   if (act === "copy-endpoint") {
     const val = btn.dataset.copy;
-    if (val) copyText(val, `已复制 ${val}`);
+    if (val) copyText(val, t("已复制 {0}", val));
     return;
   }
   if (!tunnel) return;
@@ -511,13 +526,13 @@ function openRowMenu(tunnel, anchorBtn) {
 
   const loginCmd = tunnel.summary?.loginCheckCommand || "";
   menu.innerHTML = `
-    <button class="menu-item" type="button" data-menu="edit">编辑隧道</button>
-    <button class="menu-item" type="button" data-menu="logs">查看日志</button>
-    <button class="menu-item" type="button" data-menu="reconnect">重新连接</button>
-    <button class="menu-item" type="button" data-menu="copy-cmd">复制 SSH 命令</button>
-    ${loginCmd ? `<button class="menu-item" type="button" data-menu="terminal">在终端测试登录</button>` : ""}
+    <button class="menu-item" type="button" data-menu="edit">${t("编辑隧道")}</button>
+    <button class="menu-item" type="button" data-menu="logs">${t("查看日志")}</button>
+    <button class="menu-item" type="button" data-menu="reconnect">${t("重新连接")}</button>
+    <button class="menu-item" type="button" data-menu="copy-cmd">${t("复制 SSH 命令")}</button>
+    ${loginCmd ? `<button class="menu-item" type="button" data-menu="terminal">${t("在终端测试登录")}</button>` : ""}
     <div class="menu-divider"></div>
-    <button class="menu-item danger" type="button" data-menu="delete">删除隧道</button>
+    <button class="menu-item danger" type="button" data-menu="delete">${t("删除隧道")}</button>
   `;
 
   menu.classList.remove("hidden");
@@ -555,12 +570,12 @@ $("rowMenu").addEventListener("click", async (e) => {
     try {
       const res = await api(`/api/tunnels/${id}/reconnect`, { method: "POST" });
       if (res.state) { appState = res.state; render(); }
-      showToast("正在重新连接…");
+      showToast(t("正在重新连接…"));
     } catch (err) {
       showToast(err.message);
     }
   } else if (action === "copy-cmd") {
-    copyText(tunnel.command, "已复制 SSH 命令");
+    copyText(tunnel.command, t("已复制 SSH 命令"));
   } else if (action === "terminal") {
     openTerminalLogin(tunnel.command);
   } else if (action === "delete") {
@@ -577,7 +592,7 @@ document.addEventListener("click", (e) => {
 async function openTerminalLogin(command) {
   try {
     const res = await api("/api/terminal/login", { method: "POST", body: { command } });
-    showToast("已启动终端登录检查");
+    showToast(t("已启动终端登录检查"));
     return res;
   } catch (err) {
     showToast(err.message);
@@ -600,7 +615,7 @@ async function openEditor(tunnel = null) {
     loginCheckCommand: tunnel?.summary?.loginCheckCommand || "",
   };
 
-  $("editorTitle").textContent = tunnel ? "编辑隧道" : "新建隧道";
+  $("editorTitle").textContent = tunnel ? t("编辑隧道") : t("新建隧道");
   $("connectNowWrap").classList.toggle("hidden", Boolean(tunnel));
   $("fEnableNow").checked = false;
   $("editorError").classList.add("hidden");
@@ -704,20 +719,20 @@ function setKind(kind) {
   $("rowTargetPort").classList.toggle("hidden", isDynamic);
 
   if (kind === "local") {
-    $("lblListenPort").textContent = "本地端口";
-    $("fListenPort").placeholder = "例如 8080";
-    $("lblTargetHost").textContent = "服务器侧服务地址";
-    $("lblTargetPort").textContent = "服务器侧端口";
-    $("fTargetPort").placeholder = "例如 80";
+    $("lblListenPort").textContent = t("本地端口");
+    $("fListenPort").placeholder = t("例如 {0}", 8080);
+    $("lblTargetHost").textContent = t("服务器侧服务地址");
+    $("lblTargetPort").textContent = t("服务器侧端口");
+    $("fTargetPort").placeholder = t("例如 {0}", 80);
   } else if (kind === "remote") {
-    $("lblListenPort").textContent = "服务器监听端口";
-    $("fListenPort").placeholder = "例如 9000";
-    $("lblTargetHost").textContent = "本机服务地址";
-    $("lblTargetPort").textContent = "本机服务端口";
-    $("fTargetPort").placeholder = "例如 3000";
+    $("lblListenPort").textContent = t("服务器监听端口");
+    $("fListenPort").placeholder = t("例如 {0}", 9000);
+    $("lblTargetHost").textContent = t("本机服务地址");
+    $("lblTargetPort").textContent = t("本机服务端口");
+    $("fTargetPort").placeholder = t("例如 {0}", 3000);
   } else {
-    $("lblListenPort").textContent = "本地代理端口";
-    $("fListenPort").placeholder = "例如 1080";
+    $("lblListenPort").textContent = t("本地代理端口");
+    $("fListenPort").placeholder = t("例如 {0}", 1080);
   }
 
   refreshSimplePreview();
@@ -741,27 +756,29 @@ function buildDraftLocalPreview(s) {
   const th = s.targetHost || "localhost";
   const tp = s.targetPort || (s.kind === "remote" ? "3000" : "80");
   const dest = s.destination || "user@server";
+  const target = `${escapeHTML(th)}:${escapeHTML(tp)}`;
+  const code = (text) => `<code>${text}</code>`;
 
   // Live visual route diagram
   const diag = $("routeDiagram");
   if (s.kind === "local") {
     diag.innerHTML = `
-      <span class="route-node">本机 :${escapeHTML(lp)}</span>
+      <span class="route-node">${t("本机 :{0}", escapeHTML(lp))}</span>
       <span class="route-arrow">── SSH ──▶</span>
-      <span class="route-node">${escapeHTML(th)}:${escapeHTML(tp)}</span>`;
-    $("usageHintBox").innerHTML = `连接后，在本机访问 <code>localhost:${escapeHTML(lp)}</code> 即可直达服务器侧的 <code>${escapeHTML(th)}:${escapeHTML(tp)}</code>。`;
+      <span class="route-node">${target}</span>`;
+    $("usageHintBox").innerHTML = t("连接后，在本机访问 {0} 即可直达服务器侧的 {1}。", code(`localhost:${escapeHTML(lp)}`), code(target));
   } else if (s.kind === "remote") {
     diag.innerHTML = `
-      <span class="route-node">服务器 :${escapeHTML(lp)}</span>
+      <span class="route-node">${t("服务器 :{0}", escapeHTML(lp))}</span>
       <span class="route-arrow">── SSH ──▶</span>
-      <span class="route-node">本机 ${escapeHTML(th)}:${escapeHTML(tp)}</span>`;
-    $("usageHintBox").innerHTML = `连接后，在 SSH 服务器访问 <code>localhost:${escapeHTML(lp)}</code> 即可访问本机的 <code>${escapeHTML(th)}:${escapeHTML(tp)}</code>。`;
+      <span class="route-node">${t("本机 {0}", target)}</span>`;
+    $("usageHintBox").innerHTML = t("连接后，在 SSH 服务器访问 {0} 即可访问本机的 {1}。", code(`localhost:${escapeHTML(lp)}`), code(target));
   } else {
     diag.innerHTML = `
       <span class="route-node">SOCKS5 127.0.0.1:${escapeHTML(lp)}</span>
       <span class="route-arrow">── SSH ──▶</span>
       <span class="route-node">${escapeHTML(dest)}</span>`;
-    $("usageHintBox").innerHTML = `连接后，在需要代理的应用中设置 SOCKS5 代理为 <code>127.0.0.1:${escapeHTML(lp)}</code>。`;
+    $("usageHintBox").innerHTML = t("连接后，在需要代理的应用中设置 SOCKS5 代理为 {0}。", code(`127.0.0.1:${escapeHTML(lp)}`));
   }
 
   // Quick live command string preview
@@ -805,7 +822,7 @@ function refreshManualValidation() {
   const badge = $("manualValidBadge");
   if (!raw) {
     badge.className = "valid-pill";
-    badge.textContent = "等待输入";
+    badge.textContent = t("等待输入");
     editorState.loginCheckCommand = "";
     return;
   }
@@ -815,13 +832,13 @@ function refreshManualValidation() {
       const res = await api("/api/command/parse", { method: "POST", body: { command: raw } });
       if (res.summary?.valid) {
         badge.className = "valid-pill ok";
-        badge.textContent = `有效 · ${res.summary.kindLabel}`;
+        badge.textContent = t("有效 · {0}", res.summary.kindLabel);
         editorState.lastValidCommand = raw;
         editorState.loginCheckCommand = res.summary.loginCheckCommand || "";
         $("editorError").classList.add("hidden");
       } else {
         badge.className = "valid-pill bad";
-        badge.textContent = "需要检查";
+        badge.textContent = t("需要检查");
         editorState.loginCheckCommand = "";
       }
     } catch { /* ignore */ }
@@ -846,7 +863,7 @@ $("tabSimple").addEventListener("click", async () => {
     } else if (res.modeMessage) {
       showModeNotice(res.modeMessage);
     } else if (res.summary && !res.summary.valid) {
-      showModeNotice(res.summary.error || "当前命令尚未填写完整，请先在手动命令中修正。");
+      showModeNotice(res.summary.error || t("当前命令尚未填写完整，请先在手动命令中修正。"));
     }
   } catch (err) {
     showModeNotice(err.message);
@@ -886,15 +903,15 @@ $("fManualCommand").addEventListener("input", () => {
 });
 
 $("btnCopyGenerated").addEventListener("click", () => {
-  copyText($("generatedCmdPreview").textContent, "已复制 SSH 命令");
+  copyText($("generatedCmdPreview").textContent, t("已复制 SSH 命令"));
 });
 
 $("btnCopyLogin").addEventListener("click", () => {
   if (!editorState.loginCheckCommand) {
-    showToast("请先填写 SSH 目标");
+    showToast(t("请先填写 SSH 目标"));
     return;
   }
-  copyText(editorState.loginCheckCommand, "已复制登录检查命令");
+  copyText(editorState.loginCheckCommand, t("已复制登录检查命令"));
 });
 
 $("btnOpenTerminal").addEventListener("click", async () => {
@@ -902,7 +919,7 @@ $("btnOpenTerminal").addEventListener("click", async () => {
     ? $("fManualCommand").value.trim()
     : editorState.lastValidCommand;
   if (!cmd) {
-    showToast("请先填写有效的 SSH 配置");
+    showToast(t("请先填写有效的 SSH 配置"));
     return;
   }
   await openTerminalLogin(cmd);
@@ -922,7 +939,7 @@ async function saveEditor() {
       body: currentSetupPayload(),
     });
     if (!res.valid) {
-      errBox.textContent = res.error || "请检查填写内容。";
+      errBox.textContent = res.error || t("请检查填写内容。");
       errBox.classList.remove("hidden");
       return;
     }
@@ -945,7 +962,7 @@ async function saveEditor() {
       render();
     }
     closeEditor();
-    showToast(editorState.editingId ? "已保存修改" : "已添加隧道");
+    showToast(editorState.editingId ? t("已保存修改") : t("已添加隧道"));
   } catch (err) {
     errBox.textContent = err.message;
     errBox.classList.remove("hidden");
@@ -964,7 +981,7 @@ $("editorBackdrop").addEventListener("click", (e) => {
 // ============================================================================
 async function openLogs(tunnel) {
   activeLogsTunnelId = tunnel.id;
-  $("logsTitle").textContent = `${tunnel.displayName} · 连接日志`;
+  $("logsTitle").textContent = t("{0} · 连接日志", tunnel.displayName);
   $("logsSubtitle").textContent = tunnel.command;
   $("logsBackdrop").classList.remove("hidden");
   await refreshLogs();
@@ -986,7 +1003,7 @@ async function refreshLogs() {
     const box = $("logsContent");
     const wasBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
     if (lines.length === 0) {
-      box.innerHTML = `<span class="log-line-dim">暂无日志。打开连接开关后，SSH 诊断信息会实时显示在这里。</span>`;
+      box.innerHTML = `<span class="log-line-dim">${t("暂无日志。打开连接开关后，SSH 诊断信息会实时显示在这里。")}</span>`;
       return;
     }
     box.innerHTML = lines.map((line) => {
@@ -1015,16 +1032,16 @@ $("btnLogsClear").addEventListener("click", async () => {
   refreshLogs();
 });
 $("btnLogsCopy").addEventListener("click", () => {
-  copyText($("logsContent").innerText, "已复制日志");
+  copyText($("logsContent").innerText, t("已复制日志"));
 });
 $("btnLogsTestLogin").addEventListener("click", () => {
-  const t = appState?.tunnels?.find((x) => x.id === activeLogsTunnelId);
-  if (t) openTerminalLogin(t.command);
+  const tunnel = appState?.tunnels?.find((x) => x.id === activeLogsTunnelId);
+  if (tunnel) openTerminalLogin(tunnel.command);
 });
 $("btnLogsReconnect").addEventListener("click", async () => {
   if (!activeLogsTunnelId) return;
   await api(`/api/tunnels/${activeLogsTunnelId}/reconnect`, { method: "POST" });
-  showToast("正在重新连接…");
+  showToast(t("正在重新连接…"));
   setTimeout(refreshLogs, 400);
 });
 
@@ -1035,10 +1052,13 @@ function syncSettingsUI() {
   if (!appState) return;
   const s = appState.settings || {};
   applyTheme(s.theme || "system");
+  document.querySelectorAll("[data-language]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.language === (s.language || "system"));
+  });
   $("sMinimizeToTray").checked = s.minimizeToTray !== false;
   $("sLaunchAtLogin").checked = Boolean(s.launchAtLogin);
   $("sSSHPath").value = s.sshExecutable || "";
-  $("sSSHDetected").textContent = appState.ssh?.available ? appState.ssh.path : `未检测到 ${platformText().sshName}`;
+  $("sSSHDetected").textContent = appState.ssh?.available ? appState.ssh.path : t("未检测到 {0}", platformText().sshName);
   $("sConfigDir").textContent = appState.configDir || "";
   $("sConfigDir").title = appState.configDir || "";
   $("sVersionLabel").textContent = `SSH Tunnel Manager v${appState.version || "1.0.0"}`;
@@ -1072,10 +1092,13 @@ async function persistSettings(patch) {
 document.querySelectorAll("[data-theme]").forEach((btn) => {
   btn.addEventListener("click", () => persistSettings({ theme: btn.dataset.theme }));
 });
+document.querySelectorAll("[data-language]").forEach((btn) => {
+  btn.addEventListener("click", () => persistSettings({ language: btn.dataset.language }));
+});
 $("sMinimizeToTray").addEventListener("change", (e) => persistSettings({ minimizeToTray: e.target.checked }));
 $("sLaunchAtLogin").addEventListener("change", (e) => persistSettings({ launchAtLogin: e.target.checked }));
 $("sSSHPath").addEventListener("change", async (e) => {
-  if (await persistSettings({ sshExecutable: e.target.value.trim() })) showToast("已更新 SSH 路径");
+  if (await persistSettings({ sshExecutable: e.target.value.trim() })) showToast(t("已更新 SSH 路径"));
 });
 
 $("btnImportJSON").addEventListener("click", () => $("importFileInput").click());
@@ -1095,7 +1118,7 @@ $("importFileInput").addEventListener("change", async (e) => {
       appState = res.state;
       render();
     }
-    showToast(`已导入 ${res.imported} 条隧道配置`);
+    showToast(t("已导入 {0} 条隧道配置", res.imported));
     closeSettings();
   } catch (err) {
     showToast(err.message);
@@ -1104,7 +1127,7 @@ $("importFileInput").addEventListener("change", async (e) => {
 
 $("btnExportJSON").addEventListener("click", () => {
   window.location.href = `/api/tunnels/export?token=${encodeURIComponent(TOKEN)}`;
-  showToast(platformText().exported || "已导出 tunnels.json");
+  showToast(t(platformText().exported || "已导出 tunnels.json"));
 });
 
 $("btnQuitApp").addEventListener("click", async () => {
@@ -1122,8 +1145,8 @@ $("settingsBackdrop").addEventListener("click", (e) => {
 // ============================================================================
 function openConfirmDelete(tunnel) {
   pendingDeleteId = tunnel.id;
-  $("confirmTitle").textContent = `删除「${tunnel.displayName}」？`;
-  $("confirmMessage").textContent = "连接会停止，并释放它的端口。";
+  $("confirmTitle").textContent = t("删除「{0}」？", tunnel.displayName);
+  $("confirmMessage").textContent = t("连接会停止，并释放它的端口。");
   $("confirmBackdrop").classList.remove("hidden");
 }
 
@@ -1146,7 +1169,7 @@ $("btnConfirmDelete").addEventListener("click", async () => {
       appState = res.state;
       render();
     }
-    showToast("已删除隧道");
+    showToast(t("已删除隧道"));
   } catch (err) {
     showToast(err.message);
   }
@@ -1167,7 +1190,7 @@ $("btnBatchToggle").addEventListener("click", async () => {
       appState = res.state;
       render();
     }
-    showToast(action === "disconnect" ? "已全部断开" : "正在连接全部隧道…");
+    showToast(action === "disconnect" ? t("已全部断开") : t("正在连接全部隧道…"));
   } catch (err) {
     showToast(err.message);
   }
@@ -1216,11 +1239,12 @@ setInterval(() => {
 async function bootstrap() {
   try {
     appState = await api("/api/state");
-    applyPlatformText();
     render();
   } catch (err) {
-    showToast("连接本地服务失败：" + err.message);
+    showToast(t("连接本地服务失败：{0}", err.message));
   }
+
+  $("app").classList.remove("hidden");
 
   const sse = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);
   sse.onmessage = (ev) => {

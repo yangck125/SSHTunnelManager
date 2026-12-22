@@ -6,6 +6,7 @@ mod registry;
 pub use platform::{find_ssh_executable, open_terminal_with_command};
 pub use registry::Registry;
 
+use crate::i18n::Text;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::process::Stdio;
@@ -32,7 +33,7 @@ pub struct ProcessResult {
     #[allow(dead_code)]
     pub stopped: bool,
     pub tail: Vec<String>,
-    pub diagnostic: String,
+    pub diagnostic: Text,
 }
 
 /// A running tunnel process. Implemented by the real ssh wrapper and by test fakes.
@@ -84,7 +85,7 @@ pub fn timestamp() -> String {
 /// Must be called within a Tokio runtime.
 pub fn start_ssh(opts: StartOptions) -> Result<SshProcess, String> {
     let Some(exe) = find_ssh_executable(&opts.executable) else {
-        return Err(platform::SSH_MISSING.to_string());
+        return Err(platform::ssh_missing());
     };
     let stop_grace = if opts.stop_grace.is_zero() { Duration::from_secs(2) } else { opts.stop_grace };
 
@@ -96,7 +97,7 @@ pub fn start_ssh(opts: StartOptions) -> Result<SshProcess, String> {
         .kill_on_drop(true);
     platform::configure_command(&mut cmd);
 
-    let mut child = cmd.spawn().map_err(|e| format!("无法启动 SSH：{e}"))?;
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     platform::attach_to_job(&child);
     let pid = child.id().map(i64::from).unwrap_or(0);
     let identity = ProcessIdentity { pid, creation_time: platform::process_creation_time(pid).unwrap_or(0) };
@@ -149,7 +150,7 @@ pub fn start_ssh(opts: StartOptions) -> Result<SshProcess, String> {
             Err(_) => -1,
         };
         let tail: Vec<String> = state.lock().unwrap_or_else(|e| e.into_inner()).tail.iter().cloned().collect();
-        let mut result = ProcessResult { exit_code, stopped, tail, diagnostic: String::new() };
+        let mut result = ProcessResult { exit_code, stopped, tail, diagnostic: Text::default() };
         if !stopped {
             result.diagnostic = diagnose_failure(&result);
         }
@@ -224,8 +225,8 @@ impl TunnelProcess for SshProcess {
     }
 }
 
-/// Maps OpenSSH stderr to a concise, actionable Chinese diagnostic.
-pub fn diagnose_failure(res: &ProcessResult) -> String {
+/// Maps OpenSSH stderr to a concise, actionable diagnostic.
+pub fn diagnose_failure(res: &ProcessResult) -> Text {
     let joined = res.tail.join("\n").to_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| joined.contains(n));
 
@@ -235,28 +236,37 @@ pub fn diagnose_failure(res: &ProcessResult) -> String {
         .any(|l| l.contains("permission denied") && (l.contains("bind [") || l.contains("bind: ")));
 
     let known = if bind_denied || has(&["privileged ports can only be forwarded by root"]) {
-        Some("没有权限监听该端口（小于 1024 或被系统保留），请换一个端口")
+        Some(text!(
+            "没有权限监听该端口（小于 1024 或被系统保留），请换一个端口",
+            "No permission to listen on this port (below 1024 or reserved by the system). Choose another port"
+        ))
     } else if has(&["address already in use", "cannot listen to port", "only one usage of each socket address"]) {
-        Some("端口已被占用（未终止其他程序）")
+        Some(text!("端口已被占用（未终止其他程序）", "The port is already in use (the other program was left running)"))
     } else if has(&["remote port forwarding failed"]) {
-        Some("服务器上的转发端口被占用或未获允许")
+        Some(text!("服务器上的转发端口被占用或未获允许", "The port on the server is in use or not allowed"))
     } else if has(&["host key verification failed", "remote host identification has changed"]) {
-        Some("请先在终端确认 SSH 主机密钥")
+        Some(text!("请先在终端确认 SSH 主机密钥", "Confirm the SSH host key in a terminal first"))
     } else if has(&["permission denied", "no more authentication methods"]) {
-        Some("SSH 认证失败，请检查密钥或 ssh-agent")
+        Some(text!("SSH 认证失败，请检查密钥或 ssh-agent", "SSH authentication failed. Check your key or ssh-agent"))
     } else if has(&["could not resolve hostname", "no such host is known"]) {
-        Some("无法解析服务器地址，请检查主机名或网络")
+        Some(text!(
+            "无法解析服务器地址，请检查主机名或网络",
+            "Could not resolve the server address. Check the host name or your network"
+        ))
     } else if has(&["connection refused"]) {
-        Some("服务器拒绝连接，请检查 SSH 端口和服务状态")
+        Some(text!(
+            "服务器拒绝连接，请检查 SSH 端口和服务状态",
+            "The server refused the connection. Check the SSH port and that the service is running"
+        ))
     } else if has(&["connection timed out", "operation timed out"]) {
-        Some("SSH 连接超时")
+        Some(text!("SSH 连接超时", "SSH connection timed out"))
     } else if has(&["network is unreachable", "no route to host"]) {
-        Some("网络不可达，等待网络恢复")
+        Some(text!("网络不可达，等待网络恢复", "Network unreachable, waiting for it to recover"))
     } else {
         None
     };
     if let Some(msg) = known {
-        return msg.to_string();
+        return msg;
     }
 
     // Fall back to the last informative non-debug line.
@@ -272,15 +282,15 @@ pub fn diagnose_failure(res: &ProcessResult) -> String {
                 while !line.is_char_boundary(cut) {
                     cut -= 1;
                 }
-                return format!("{}…", &line[..cut]);
+                return format!("{}…", &line[..cut]).into();
             }
-            return line.to_string();
+            return line.to_string().into();
         }
     }
     if res.exit_code != 0 {
-        format!("SSH 已断开（退出码 {}）", res.exit_code)
+        text!("SSH 已断开（退出码 {}）", "SSH disconnected (exit code {})", res.exit_code)
     } else {
-        "SSH 连接已断开".to_string()
+        text!("SSH 连接已断开", "SSH connection closed")
     }
 }
 
@@ -313,13 +323,13 @@ mod tests {
         ];
         for (line, want) in cases {
             let got = diagnose_failure(&ProcessResult { exit_code: 255, tail: vec![line.into()], ..Default::default() });
-            assert!(got.contains(want), "{line} => {got}");
+            assert!(got.as_str().contains(want), "{line} => {got}");
         }
         let long = format!("[10:00:01] {}", "错".repeat(100));
         let got = diagnose_failure(&ProcessResult { exit_code: 255, tail: vec![long], ..Default::default() });
-        assert!(got.ends_with('…'));
+        assert!(got.as_str().ends_with('…'));
         let empty = diagnose_failure(&ProcessResult { exit_code: 255, ..Default::default() });
-        assert_eq!(empty, "SSH 已断开（退出码 255）");
+        assert_eq!(empty.as_str(), "SSH 已断开（退出码 255）");
     }
 
     /// Runs a fake `ssh` script end to end: readiness, logs, graceful stop.

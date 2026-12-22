@@ -2,6 +2,7 @@
 
 use crate::autostart;
 use crate::config::{Settings, Store, Tunnel};
+use crate::i18n::{self, Text};
 use crate::process::{self, LogFn, ProcessIdentity, Registry, StartOptions, TunnelProcess, wait_done};
 use crate::sshcmd::{self, SshCommand, Summary};
 use serde::Serialize;
@@ -32,8 +33,8 @@ pub enum Phase {
 #[serde(rename_all = "camelCase")]
 pub struct TunnelStatus {
     pub phase: Phase,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub message: String,
+    #[serde(skip_serializing_if = "Text::is_empty")]
+    pub message: Text,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub is_error: bool,
     /// Unix milliseconds.
@@ -51,11 +52,11 @@ fn is_zero_u32(v: &u32) -> bool {
 }
 
 impl TunnelStatus {
-    fn new(phase: Phase, message: &str) -> Self {
-        TunnelStatus { phase, message: message.to_string(), ..Default::default() }
+    fn new(phase: Phase, message: Text) -> Self {
+        TunnelStatus { phase, message, ..Default::default() }
     }
-    fn error(phase: Phase, message: impl Into<String>, retry_count: u32) -> Self {
-        TunnelStatus { phase, message: message.into(), is_error: true, retry_count, connected_at: 0 }
+    fn error(phase: Phase, message: Text, retry_count: u32) -> Self {
+        TunnelStatus { phase, message, is_error: true, retry_count, connected_at: 0 }
     }
 }
 
@@ -95,6 +96,8 @@ pub struct Snapshot {
     pub version: String,
     /// "windows", "macos" or "linux"; the UI words its labels accordingly.
     pub platform: &'static str,
+    /// Language in use, "zh" or "en" (the setting may be "system").
+    pub language: &'static str,
 }
 
 #[derive(Debug, Clone)]
@@ -167,14 +170,14 @@ fn summary_of(cache: &mut HashMap<String, Arc<Summary>>, command: &str) -> Arc<S
 
 fn idle_status(valid: bool, enabled: bool, sleeping: bool, online: bool) -> TunnelStatus {
     if !valid {
-        return TunnelStatus::error(Phase::Stopped, "命令需要检查", 0);
+        return TunnelStatus::error(Phase::Stopped, text!("命令需要检查", "Check the command"), 0);
     }
     if enabled {
         if sleeping {
-            return TunnelStatus::new(Phase::Waiting, "系统休眠中");
+            return TunnelStatus::new(Phase::Waiting, text!("系统休眠中", "System is asleep"));
         }
         if !online {
-            return TunnelStatus::new(Phase::Waiting, "等待网络恢复");
+            return TunnelStatus::new(Phase::Waiting, text!("等待网络恢复", "Waiting for the network"));
         }
     }
     TunnelStatus::default()
@@ -220,8 +223,13 @@ struct Inner {
 #[derive(Clone)]
 pub struct Manager(Arc<Inner>);
 
-const NOT_LOADED: &str = "配置尚未加载。";
-const NOT_FOUND: &str = "未找到该隧道。";
+fn not_loaded() -> String {
+    tr!("配置尚未加载。", "The configuration has not been loaded.")
+}
+
+fn not_found() -> String {
+    tr!("未找到该隧道。", "The tunnel was not found.")
+}
 
 fn timestamp() -> String {
     process::timestamp()
@@ -293,6 +301,7 @@ impl Manager {
             reg.recover();
         }
         let mut settings = inner.store.load_settings();
+        i18n::apply(&settings.language);
         // The OS registration is the truth; it can be removed outside the app.
         settings.launch_at_login = autostart::is_enabled();
         let loaded = inner.store.load_tunnels();
@@ -369,13 +378,13 @@ impl Manager {
 
         let mut st = inner.lock();
         if !st.is_loaded || st.shutting_down {
-            return Err(NOT_LOADED.into());
+            return Err(not_loaded());
         }
 
         let mut restart_after: Option<CancellationToken> = None;
         let target_id = match replacing_id {
             Some(id) => {
-                let idx = st.find(id).ok_or("未找到要更新的隧道。")?;
+                let idx = st.find(id).ok_or_else(|| tr!("未找到要更新的隧道。", "The tunnel to update was not found."))?;
                 let old_command = st.tunnels[idx].command.clone();
                 let mut next = st.tunnels.clone();
                 let updated = &mut next[idx];
@@ -413,7 +422,10 @@ impl Manager {
         };
 
         if let Some(done) = restart_after {
-            st.statuses.insert(target_id.clone(), TunnelStatus::new(Phase::Stopping, "正在应用新配置…"));
+            st.statuses.insert(target_id.clone(), TunnelStatus::new(Phase::Stopping, text!(
+                "正在应用新配置…",
+                "Applying changes…"
+            )));
             drop(st);
             inner.notify();
             inner.reconcile_when_done(done, target_id.clone());
@@ -429,9 +441,9 @@ impl Manager {
         let inner = &self.0;
         let mut st = inner.lock();
         if !st.is_loaded || st.shutting_down {
-            return Err(NOT_LOADED.into());
+            return Err(not_loaded());
         }
-        let idx = st.find(id).ok_or(NOT_FOUND)?;
+        let idx = st.find(id).ok_or_else(not_found)?;
         if st.tunnels[idx].enabled != enabled {
             let mut next = st.tunnels.clone();
             next[idx].enabled = enabled;
@@ -449,16 +461,16 @@ impl Manager {
         let inner = &self.0;
         let mut st = inner.lock();
         if st.shutting_down {
-            return Err("程序正在退出。".into());
+            return Err(tr!("程序正在退出。", "The app is quitting."));
         }
-        let idx = st.find(id).ok_or(NOT_FOUND)?;
+        let idx = st.find(id).ok_or_else(not_found)?;
         if !st.tunnels[idx].enabled {
             st.tunnels[idx].enabled = true;
             let _ = inner.store.save_tunnels(&st.tunnels);
         }
         if let Some(old) = st.workers.remove(id) {
             old.cancel.cancel();
-            st.statuses.insert(id.to_string(), TunnelStatus::new(Phase::Stopping, "正在重新连接…"));
+            st.statuses.insert(id.to_string(), TunnelStatus::new(Phase::Stopping, text!("正在重新连接…", "Reconnecting…")));
             drop(st);
             inner.notify();
             inner.reconcile_when_done(old.done, id.to_string());
@@ -475,7 +487,7 @@ impl Manager {
         let inner = &self.0;
         let mut st = inner.lock();
         if !st.is_loaded || st.shutting_down {
-            return Err(NOT_LOADED.into());
+            return Err(not_loaded());
         }
         let mut next = st.tunnels.clone();
         for t in next.iter_mut() {
@@ -496,7 +508,7 @@ impl Manager {
         let inner = &self.0;
         let mut st = inner.lock();
         if !st.is_loaded {
-            return Err(NOT_LOADED.into());
+            return Err(not_loaded());
         }
         let mut next = st.tunnels.clone();
         next.iter_mut().for_each(|t| t.enabled = false);
@@ -512,7 +524,7 @@ impl Manager {
         let inner = &self.0;
         let mut st = inner.lock();
         if !st.is_loaded {
-            return Err(NOT_LOADED.into());
+            return Err(not_loaded());
         }
         let Some(idx) = st.find(id) else { return Ok(()) };
         let mut next = st.tunnels.clone();
@@ -535,10 +547,10 @@ impl Manager {
         let inner = &self.0;
         let mut st = inner.lock();
         let (Some(from), Some(mut to)) = (st.find(id), st.find(target_id)) else {
-            return Err("隧道列表已变更，请重新排序。".into());
+            return Err(tr!("隧道列表已变更，请重新排序。", "The tunnel list has changed. Please reorder it again."));
         };
         if !st.is_loaded {
-            return Err("隧道列表已变更，请重新排序。".into());
+            return Err(tr!("隧道列表已变更，请重新排序。", "The tunnel list has changed. Please reorder it again."));
         }
         if from != to {
             if after {
@@ -564,14 +576,23 @@ impl Manager {
     /// Saves preferences and applies launch-at-login when it changed.
     pub fn update_settings(&self, mut next: Settings) -> Result<(), String> {
         let inner = &self.0;
-        next.normalize_theme();
+        next.normalize();
         next.ssh_executable = next.ssh_executable.trim().to_string();
         let prev_auto = inner.lock().settings.launch_at_login;
         if next.launch_at_login != prev_auto {
-            autostart::set_enabled(next.launch_at_login).map_err(|e| format!("无法更新开机自启设置：{e}"))?;
+            autostart::set_enabled(next.launch_at_login).map_err(|e| tr!(
+                "无法更新开机自启设置：{e}",
+                "Could not change the launch-at-login setting: {e}"
+            ))?;
         }
         inner.store.save_settings(&next)?;
-        inner.lock().settings = next;
+        i18n::apply(&next.language);
+        {
+            let mut st = inner.lock();
+            st.settings = next;
+            // Summaries contain translated labels.
+            st.summaries.clear();
+        }
         inner.ssh_cache.lock().unwrap_or_else(|e| e.into_inner()).checked = None;
         inner.notify();
         Ok(())
@@ -660,7 +681,10 @@ impl Manager {
                 st.shutting_down = true;
                 let ids: Vec<String> = st.workers.keys().cloned().collect();
                 for id in ids {
-                    st.statuses.insert(id.clone(), TunnelStatus::new(Phase::Stopping, "正在释放端口…"));
+                    st.statuses.insert(id.clone(), TunnelStatus::new(Phase::Stopping, text!(
+                        "正在释放端口…",
+                        "Releasing the port…"
+                    )));
                     st.workers[&id].cancel.cancel();
                 }
             }
@@ -685,22 +709,28 @@ impl Manager {
         let now = now_millis();
         let mut st = inner.lock();
         st.settings = Settings::defaults();
-        let t = |id: &str, name: &str, command: &str, enabled: bool| Tunnel {
+        let t = |id: &str, name: String, command: &str, enabled: bool| Tunnel {
             id: id.into(),
-            name: name.into(),
+            name,
             command: command.into(),
             enabled,
         };
         st.tunnels = vec![
-            t("demo-1", "生产数据库", "ssh -N -L 15432:10.0.2.18:5432 ops@prod-bastion", true),
-            t("demo-2", "日本节点代理", "ssh -N -D 1080 tokyo-edge", true),
-            t("demo-3", "内网 Webhook 调试", "ssh -N -p 2222 -R 9000:localhost:3000 dev@staging.example.com", true),
-            t("demo-4", "测试环境 Redis & Grafana", "ssh -N -L 6379:localhost:6379 -L 3001:localhost:3000 qa-cluster", false),
+            t("demo-1", tr!("生产数据库", "Production database"), "ssh -N -L 15432:10.0.2.18:5432 ops@prod-bastion", true),
+            t("demo-2", tr!("日本节点代理", "Tokyo proxy"), "ssh -N -D 1080 tokyo-edge", true),
+            t("demo-3", tr!(
+                "内网 Webhook 调试",
+                "Webhook debugging"
+            ), "ssh -N -p 2222 -R 9000:localhost:3000 dev@staging.example.com", true),
+            t("demo-4", tr!(
+                "测试环境 Redis & Grafana",
+                "Staging Redis & Grafana"
+            ), "ssh -N -L 6379:localhost:6379 -L 3001:localhost:3000 qa-cluster", false),
         ];
         st.is_loaded = true;
         let connected = |minutes_ago: i64| TunnelStatus {
             phase: Phase::Connected,
-            message: "已连接".into(),
+            message: text!("已连接", "Connected"),
             connected_at: now - minutes_ago * 60_000,
             ..Default::default()
         };
@@ -709,7 +739,10 @@ impl Manager {
             ("demo-2".to_string(), connected(180)),
             (
                 "demo-3".to_string(),
-                TunnelStatus::error(Phase::Waiting, "SSH 认证失败，请检查密钥或 ssh-agent · 自动重试中", 2),
+                TunnelStatus::error(Phase::Waiting, text!(
+                    "SSH 认证失败，请检查密钥或 ssh-agent · 自动重试中",
+                    "SSH authentication failed. Check your key or ssh-agent · Retrying"
+                ), 2),
             ),
             ("demo-4".to_string(), TunnelStatus::default()),
         ]);
@@ -785,7 +818,7 @@ impl Inner {
             } else if summary.valid {
                 summary.destination.clone()
             } else {
-                "未命名隧道".to_string()
+                tr!("未命名隧道", "Untitled tunnel")
             };
             views.push(TunnelView {
                 id: t.id.clone(),
@@ -809,6 +842,7 @@ impl Inner {
             config_dir: self.store.dir().to_string_lossy().into_owned(),
             version: self.version.clone(),
             platform: std::env::consts::OS,
+            language: i18n::code(),
         }
     }
 
@@ -830,7 +864,10 @@ impl Inner {
                 if let Some(w) = st.workers.remove(id) {
                     w.cancel.cancel();
                 }
-                st.statuses.insert(id.to_string(), TunnelStatus::error(Phase::Stopped, "命令需要检查", 0));
+                st.statuses.insert(id.to_string(), TunnelStatus::error(Phase::Stopped, text!(
+                    "命令需要检查",
+                    "Check the command"
+                ), 0));
                 return;
             }
             if !st.workers.contains_key(id) {
@@ -840,7 +877,10 @@ impl Inner {
         }
 
         if let Some(w) = st.workers.remove(id) {
-            st.statuses.insert(id.to_string(), TunnelStatus::new(Phase::Stopping, "正在释放端口…"));
+            st.statuses.insert(id.to_string(), TunnelStatus::new(Phase::Stopping, text!(
+                "正在释放端口…",
+                "Releasing the port…"
+            )));
             w.cancel.cancel();
             return;
         }
@@ -868,7 +908,10 @@ impl Inner {
             id.to_string(),
             WorkerHandle { generation, cancel: cancel.clone(), done: done.clone() },
         );
-        st.statuses.insert(id.to_string(), TunnelStatus::new(Phase::Connecting, "正在建立隧道…"));
+        st.statuses.insert(id.to_string(), TunnelStatus::new(Phase::Connecting, text!(
+            "正在建立隧道…",
+            "Starting the tunnel…"
+        )));
         let inner = self.clone();
         let id = id.to_string();
         self.tracker.spawn_on(
@@ -911,11 +954,18 @@ impl Inner {
                 (st.tunnels[idx].command.clone(), st.settings.ssh_executable.clone())
             };
             let Ok(parsed) = sshcmd::parse(&command) else {
-                self.set_status_if_current(id, generation, TunnelStatus::error(Phase::Stopped, "命令需要检查", 0));
+                self.set_status_if_current(id, generation, TunnelStatus::error(Phase::Stopped, text!(
+                    "命令需要检查",
+                    "Check the command"
+                ), 0));
                 return;
             };
 
-            let message = if attempt > 0 { format!("正在重连（第 {attempt} 次）…") } else { "正在连接…".to_string() };
+            let message = if attempt > 0 {
+                text!("正在重连（第 {attempt} 次）…", "Reconnecting (attempt {attempt})…")
+            } else {
+                text!("正在连接…", "Connecting…")
+            };
             self.set_status_if_current(
                 id,
                 generation,
@@ -934,9 +984,12 @@ impl Inner {
             let proc = match (self.factory)(&parsed, &ssh_exe, self.timing.stop_grace, on_log) {
                 Ok(p) => p,
                 Err(e) => {
-                    self.append_log(id, format!("[{}] 启动失败: {e}", timestamp()));
+                    self.append_log(id, tr!("[{}] 启动失败: {e}", "[{}] Failed to start: {e}", timestamp()));
                     attempt += 1;
-                    if !self.backoff_wait(cancel, id, generation, attempt, format!("无法启动 SSH：{e}")).await {
+                    if !self.backoff_wait(cancel, id, generation, attempt, text!(
+                        "无法启动 SSH：{e}",
+                        "Could not start SSH: {e}"
+                    )).await {
                         return;
                     }
                     continue;
@@ -962,7 +1015,7 @@ impl Inner {
                     connected_at = Some(Instant::now());
                     self.set_status_if_current(id, generation, TunnelStatus {
                         phase: Phase::Connected,
-                        message: "已连接".into(),
+                        message: text!("已连接", "Connected"),
                         connected_at: now_millis(),
                         ..Default::default()
                     });
@@ -997,10 +1050,10 @@ impl Inner {
             }
             let mut diagnostic = result.diagnostic;
             if timed_out {
-                diagnostic = "SSH 连接超时".into();
+                diagnostic = text!("SSH 连接超时", "SSH connection timed out");
             }
             if diagnostic.is_empty() {
-                diagnostic = "SSH 连接已断开".into();
+                diagnostic = text!("SSH 连接已断开", "SSH connection closed");
             }
             attempt += 1;
             if !self.backoff_wait(cancel, id, generation, attempt, diagnostic).await {
@@ -1022,14 +1075,14 @@ impl Inner {
         }
     }
 
-    async fn backoff_wait(&self, cancel: &CancellationToken, id: &str, generation: u64, attempt: u32, reason: String) -> bool {
+    async fn backoff_wait(&self, cancel: &CancellationToken, id: &str, generation: u64, attempt: u32, reason: Text) -> bool {
         let schedule = &self.timing.retry_schedule;
         let idx = (attempt.saturating_sub(1) as usize).min(schedule.len() - 1);
         let delay = schedule[idx];
         self.set_status_if_current(
             id,
             generation,
-            TunnelStatus::error(Phase::Waiting, format!("{reason} · 自动重试中"), attempt),
+            TunnelStatus::error(Phase::Waiting, reason.then(text!(" · 自动重试中", " · Retrying")), attempt),
         );
         tokio::select! {
             _ = cancel.cancelled() => false,

@@ -48,7 +48,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleDisplayName</key><string>SSHTunnelManager</string>
     <key>CFBundleExecutable</key><string>SSHTunnelManager</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -63,10 +63,13 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <key>LSUIElement</key><true/>
     <key>LSMultipleInstancesProhibited</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSAppleEventsUsageDescription</key><string>用于在「终端」中打开 SSH 登录测试。</string>
+    <key>NSAppleEventsUsageDescription</key><string>Used to open an SSH login test in Terminal.</string>
 </dict>
 </plist>
 PLIST
+for lang in en zh-Hans; do mkdir -p "$APP_DIR/Contents/Resources/$lang.lproj"; done
+echo 'NSAppleEventsUsageDescription = "Used to open an SSH login test in Terminal.";' > "$APP_DIR/Contents/Resources/en.lproj/InfoPlist.strings"
+echo 'NSAppleEventsUsageDescription = "用于在「终端」中打开 SSH 登录测试。";' > "$APP_DIR/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
 
 codesign --force --deep --sign - "$APP_DIR" >/dev/null
 codesign --verify --deep --strict "$APP_DIR"

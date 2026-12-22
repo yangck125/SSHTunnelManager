@@ -85,7 +85,7 @@ mod imp {
     }
 
     pub fn set_enabled(enabled: bool) -> Result<(), String> {
-        let path = plist_path().ok_or("无法确定用户目录")?;
+        let path = plist_path().ok_or_else(|| tr!("无法确定用户目录", "Could not find your home folder"))?;
         if !enabled {
             return match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
@@ -95,7 +95,10 @@ mod imp {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         // Quarantined apps opened outside /Applications run from a random temporary mount.
         if exe.to_string_lossy().contains("/AppTranslocation/") {
-            return Err("请先将应用移到「应用程序」文件夹，重新打开后再启用".into());
+            return Err(tr!(
+                "请先将应用移到「应用程序」文件夹，重新打开后再启用",
+                "Move the app to the Applications folder and reopen it before turning this on"
+            ));
         }
         let plist = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>Label</key><string>{LABEL}</string>\n    <key>ProgramArguments</key>\n    <array><string>{}</string><string>--minimized</string></array>\n    <key>RunAtLoad</key><true/>\n    <key>ProcessType</key><string>Interactive</string>\n</dict>\n</plist>\n",
@@ -114,7 +117,7 @@ mod imp {
         false
     }
     pub fn set_enabled(enabled: bool) -> Result<(), String> {
-        if enabled { Err("当前系统不支持".into()) } else { Ok(()) }
+        if enabled { Err(tr!("当前系统不支持", "Not supported on this system")) } else { Ok(()) }
     }
 }
 

@@ -87,6 +87,8 @@ impl Gui {
             _web_context: web_context,
             tray: None,
             tray_key: String::new(),
+            #[cfg(target_os = "macos")]
+            menu_language: "",
             url: opts.url,
             mgr: opts.manager,
             theme,
@@ -100,7 +102,7 @@ impl Gui {
             match event {
                 Event::NewEvents(StartCause::Init) => {
                     #[cfg(target_os = "macos")]
-                    install_app_menu();
+                    app.refresh_app_menu();
                     app.apply_theme();
                     app.tray = build_tray(&app.mgr.snapshot());
                     app.tray_key.clear();
@@ -125,7 +127,11 @@ impl Gui {
                     app.theme = t;
                     app.apply_theme();
                 }
-                Event::UserEvent(UserEvent::StateChanged) => app.refresh_tray(),
+                Event::UserEvent(UserEvent::StateChanged) => {
+                    #[cfg(target_os = "macos")]
+                    app.refresh_app_menu();
+                    app.refresh_tray();
+                }
                 Event::UserEvent(UserEvent::Tray(e)) => match e {
                     TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
                     | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => app.show(),
@@ -145,6 +151,9 @@ struct App {
     _web_context: WebContext,
     tray: Option<TrayIcon>,
     tray_key: String,
+    /// Language the macOS application menu was built in.
+    #[cfg(target_os = "macos")]
+    menu_language: &'static str,
     url: String,
     mgr: Manager,
     theme: String,
@@ -213,6 +222,15 @@ impl App {
         set_caption_color(&self.window, dark);
         if let Some(webview) = &self.webview {
             let _ = webview.set_background_color(background(dark));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn refresh_app_menu(&mut self) {
+        let language = crate::i18n::code();
+        if self.menu_language != language {
+            self.menu_language = language;
+            install_app_menu();
         }
     }
 
@@ -425,11 +443,11 @@ pub fn open_external(url: &str) {
 
 fn tooltip(snap: &Snapshot) -> String {
     if !snap.online {
-        format!("{TITLE} · 网络已断开")
+        tr!("{TITLE} · 网络已断开", "{TITLE} · Offline")
     } else if snap.connected_count > 0 {
-        format!("{TITLE} · {}/{} 已连接", snap.connected_count, snap.tunnels.len())
+        tr!("{TITLE} · {}/{} 已连接", "{TITLE} · {}/{} connected", snap.connected_count, snap.tunnels.len())
     } else if !snap.tunnels.is_empty() {
-        format!("{TITLE} · {} 条隧道已停止", snap.tunnels.len())
+        tr!("{TITLE} · {} 条隧道已停止", "{TITLE} · {} stopped", snap.tunnels.len())
     } else {
         TITLE.to_string()
     }
@@ -437,7 +455,7 @@ fn tooltip(snap: &Snapshot) -> String {
 
 /// Everything the tray shows; the menu is rebuilt only when this changes.
 fn tray_key(snap: &Snapshot) -> String {
-    let mut key = format!("{}|{}|", tooltip(snap), snap.active_count);
+    let mut key = format!("{}|{}|{}|", snap.language, tooltip(snap), snap.active_count);
     for t in snap.tunnels.iter().take(MAX_TRAY_TUNNELS) {
         key.push_str(&format!("{}\u{1}{}\u{1}{:?}\u{2}", t.id, t.display_name, StatusMark::of(&t.status)));
     }
@@ -447,7 +465,10 @@ fn tray_key(snap: &Snapshot) -> String {
 fn tray_menu(snap: &Snapshot) -> Menu {
     let menu = Menu::new();
     if !snap.online {
-        let _ = menu.append(&MenuItem::with_id("offline", "网络已断开，等待恢复", false, None));
+        let _ = menu.append(&MenuItem::with_id("offline", tr!(
+            "网络已断开，等待恢复",
+            "Offline, waiting for the network"
+        ), false, None));
         let _ = menu.append(&PredefinedMenuItem::separator());
     }
     for t in snap.tunnels.iter().take(MAX_TRAY_TUNNELS) {
@@ -459,17 +480,20 @@ fn tray_menu(snap: &Snapshot) -> Menu {
     if !snap.tunnels.is_empty() {
         let _ = menu.append(&PredefinedMenuItem::separator());
         if snap.active_count > 0 {
-            let _ = menu.append(&MenuItem::with_id("disconnect-all", "全部断开", true, None));
+            let _ = menu.append(&MenuItem::with_id("disconnect-all", tr!("全部断开", "Disconnect All"), true, None));
         } else {
-            let _ = menu.append(&MenuItem::with_id("connect-all", "全部连接", true, None));
+            let _ = menu.append(&MenuItem::with_id("connect-all", tr!("全部连接", "Connect All"), true, None));
         }
         let _ = menu.append(&PredefinedMenuItem::separator());
     }
     // Short tunnel names would leave the menu cramped, so it gets a minimum width. Win32 menus
-    // have no such setting: trailing em spaces widen one item to 15 em instead.
-    let open = if cfg!(windows) { format!("打开主窗口{}", "\u{2003}".repeat(10)) } else { "打开主窗口".into() };
+    // have no such setting: trailing em spaces widen one item instead.
+    let mut open = tr!("打开主窗口", "Open Window");
+    if cfg!(windows) {
+        open.push_str(&"\u{2003}".repeat(10));
+    }
     let _ = menu.append(&MenuItem::with_id("open", open, true, None));
-    let _ = menu.append(&MenuItem::with_id("quit", "退出", true, None));
+    let _ = menu.append(&MenuItem::with_id("quit", tr!("退出", "Quit"), true, None));
     #[cfg(target_os = "macos")]
     {
         use tray_icon::menu::ContextMenu;
@@ -519,22 +543,22 @@ fn install_app_menu() {
     let hide: Accelerator = "CmdOrCtrl+M".parse().unwrap();
     let quit: Accelerator = "CmdOrCtrl+Q".parse().unwrap();
     let _ = app_menu.append_items(&[
-        &PredefinedMenuItem::about(Some("关于 SSH Tunnel Manager"), Some(about)),
+        &PredefinedMenuItem::about(Some(&tr!("关于 SSH Tunnel Manager", "About SSH Tunnel Manager")), Some(about)),
         &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::close_window(Some("关闭窗口")),
-        &MenuItem::with_id("hide", "隐藏窗口", true, Some(hide)),
+        &PredefinedMenuItem::close_window(Some(&tr!("关闭窗口", "Close Window"))),
+        &MenuItem::with_id("hide", tr!("隐藏窗口", "Hide Window"), true, Some(hide)),
         &PredefinedMenuItem::separator(),
-        &MenuItem::with_id("quit", "退出 SSH Tunnel Manager", true, Some(quit)),
+        &MenuItem::with_id("quit", tr!("退出 SSH Tunnel Manager", "Quit SSH Tunnel Manager"), true, Some(quit)),
     ]);
-    let edit = Submenu::new("编辑", true);
+    let edit = Submenu::new(tr!("编辑", "Edit"), true);
     let _ = edit.append_items(&[
-        &PredefinedMenuItem::undo(Some("撤销")),
-        &PredefinedMenuItem::redo(Some("重做")),
+        &PredefinedMenuItem::undo(Some(&tr!("撤销", "Undo"))),
+        &PredefinedMenuItem::redo(Some(&tr!("重做", "Redo"))),
         &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::cut(Some("剪切")),
-        &PredefinedMenuItem::copy(Some("拷贝")),
-        &PredefinedMenuItem::paste(Some("粘贴")),
-        &PredefinedMenuItem::select_all(Some("全选")),
+        &PredefinedMenuItem::cut(Some(&tr!("剪切", "Cut"))),
+        &PredefinedMenuItem::copy(Some(&tr!("拷贝", "Copy"))),
+        &PredefinedMenuItem::paste(Some(&tr!("粘贴", "Paste"))),
+        &PredefinedMenuItem::select_all(Some(&tr!("全选", "Select All"))),
     ]);
     let menu = Menu::new();
     let _ = menu.append_items(&[&app_menu, &edit]);

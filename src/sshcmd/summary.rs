@@ -44,18 +44,17 @@ pub fn summarize(command: &str) -> Summary {
     let first_kind = parsed.forwards[0].kind;
     let count = parsed.forwards.len();
     let kind_label = if count > 1 {
-        format!("多转发 ({count})")
+        tr!("多转发 ({count})", "Multiple ({count})")
     } else {
         match first_kind {
-            ForwardKind::Local => "本地转发",
-            ForwardKind::Remote => "远程转发",
-            ForwardKind::Dynamic => "SOCKS5",
+            ForwardKind::Local => tr!("本地转发", "Local"),
+            ForwardKind::Remote => tr!("远程转发", "Remote"),
+            ForwardKind::Dynamic => "SOCKS5".to_string(),
         }
-        .to_string()
     };
 
     let host = ssh_host(&parsed.destination);
-    let mut details = vec![format!("SSH 主机：{}", parsed.destination)];
+    let mut details = vec![tr!("SSH 主机：{}", "SSH host: {}", parsed.destination)];
     let mut route_text = String::new();
     let mut endpoint_copy = String::new();
     for (index, forward) in parsed.forwards.iter().enumerate() {
@@ -67,7 +66,8 @@ pub fn summarize(command: &str) -> Summary {
         details.push(detail);
     }
     if count > 1 {
-        route_text = format!("{route_text} 等 {count} 项");
+        let more = count - 1;
+        route_text = tr!("{route_text} 等 {count} 项", "{route_text} +{more} more");
     }
 
     Summary {
@@ -146,7 +146,7 @@ fn describe_forward(forward: &Forward, ssh_host: &str) -> (String, String, Strin
         return (
             format!("SOCKS5 {endpoint} · via {ssh_host}"),
             endpoint.clone(),
-            format!("本机 SOCKS5 监听 {endpoint}"),
+            tr!("本机 SOCKS5 监听 {endpoint}", "SOCKS5 proxy listening on {endpoint} on this computer"),
         );
     }
     let target = join_host_port(&forward.target_host, forward.target_port);
@@ -154,12 +154,18 @@ fn describe_forward(forward: &Forward, ssh_host: &str) -> (String, String, Strin
         let listener = if is_loopback(bind) {
             join_host_port(ssh_host, forward.listen_port)
         } else {
-            format!("{ssh_host} 上的 {endpoint}")
+            tr!("{ssh_host} 上的 {endpoint}", "{endpoint} on {ssh_host}")
         };
-        let detail = format!("SSH 服务器监听 {endpoint} → 本机侧目标 {target}");
+        let detail = tr!(
+            "SSH 服务器监听 {endpoint} → 本机侧目标 {target}",
+            "SSH server listens on {endpoint} → {target} from this computer"
+        );
         return (format!("{listener} → {target}"), endpoint, detail);
     }
-    let detail = format!("本机监听 {endpoint} → SSH 服务器侧目标 {target}");
+    let detail = tr!(
+        "本机监听 {endpoint} → SSH 服务器侧目标 {target}",
+        "This computer listens on {endpoint} → {target} from the SSH server"
+    );
     if is_loopback(&forward.target_host) {
         let route = format!("{endpoint} → {}", join_host_port(ssh_host, forward.target_port));
         return (route, endpoint, detail);
