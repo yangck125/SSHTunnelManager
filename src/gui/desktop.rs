@@ -163,8 +163,12 @@ impl App {
         {
             use wry::{MemoryUsageLevel, WebViewExtWindows};
             let _ = webview.set_memory_usage_level(MemoryUsageLevel::Normal);
+            let _ = webview.set_visible(true);
         }
-        let _ = webview.set_visible(true);
+        // Give the page the keyboard before the window appears. If AppKit has to pick the first
+        // responder itself, WebKit focuses a button in the page and draws a focus ring around it.
+        #[cfg(target_os = "macos")]
+        let _ = webview.focus();
         self.window.set_visible(true);
         if self.window.is_minimized() {
             self.window.set_minimized(false);
@@ -175,13 +179,13 @@ impl App {
     /// Hides to the tray and lets the web engine trim memory while nobody looks at it.
     fn hide(&mut self) {
         self.window.set_visible(false);
+        // WKWebView throttles itself with its window; hiding the view too would make it lose the
+        // keyboard focus (see `show`).
+        #[cfg(windows)]
         if let Some(webview) = &self.webview {
+            use wry::{MemoryUsageLevel, WebViewExtWindows};
             let _ = webview.set_visible(false);
-            #[cfg(windows)]
-            {
-                use wry::{MemoryUsageLevel, WebViewExtWindows};
-                let _ = webview.set_memory_usage_level(MemoryUsageLevel::Low);
-            }
+            let _ = webview.set_memory_usage_level(MemoryUsageLevel::Low);
         }
     }
 
