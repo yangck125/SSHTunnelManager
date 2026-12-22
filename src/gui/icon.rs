@@ -3,7 +3,8 @@
 
 use crate::manager::{Phase, TunnelStatus};
 
-/// Tunnel glyph (arch + road) as a black template image; geometry matches the v1.0 AppKit drawing.
+/// Tunnel glyph (arch + road) as a black template image. Straight edges lie on half points, i.e.
+/// whole pixels at 2x, so they stay sharp on Retina displays.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn tunnel_glyph_rgba(size: u32) -> Vec<u8> {
     rasterize(size, (0, 0, 0), |x, y| in_arch(x, y) || in_road(x, y))
@@ -84,11 +85,11 @@ fn dist_to_segment(px: f64, py: f64, (ax, ay): (f64, f64), (bx, by): (f64, f64))
     ((px - ax - t * dx).powi(2) + (py - ay - t * dy).powi(2)).sqrt()
 }
 
-/// Stroke (width 2.4, round caps): left leg, upper half circle (center 9,9 r 6.5), right leg.
+/// Stroke (width 2.5, round caps): left leg, upper half circle (center 9,9 r 6.25), right leg.
 fn in_arch(x: f64, y: f64) -> bool {
-    const HALF: f64 = 1.2;
-    let legs = dist_to_segment(x, y, (2.5, 3.0), (2.5, 9.0)).min(dist_to_segment(x, y, (15.5, 9.0), (15.5, 3.0)));
-    let arc = if y >= 9.0 { (((x - 9.0).powi(2) + (y - 9.0).powi(2)).sqrt() - 6.5).abs() } else { f64::MAX };
+    const HALF: f64 = 1.25;
+    let legs = dist_to_segment(x, y, (2.75, 3.25), (2.75, 9.0)).min(dist_to_segment(x, y, (15.25, 9.0), (15.25, 3.25)));
+    let arc = if y >= 9.0 { (((x - 9.0).powi(2) + (y - 9.0).powi(2)).sqrt() - 6.25).abs() } else { f64::MAX };
     legs.min(arc) <= HALF
 }
 
@@ -129,5 +130,9 @@ mod tests {
         assert_eq!(px.len(), 36 * 36 * 4);
         let covered = px.chunks(4).filter(|p| p[3] > 128).count();
         assert!(covered > 150 && covered < 900, "{covered}");
+        // Row 20 crosses both legs: each is exactly 5 fully opaque pixels wide, with no soft edges.
+        let row: Vec<u8> = (0..36).map(|x| px[(20 * 36 + x) * 4 + 3]).collect();
+        let leg = |x: usize| (3..8).contains(&x) || (28..33).contains(&x);
+        assert!((0..12).chain(24..36).all(|x| row[x] == if leg(x) { 255 } else { 0 }), "{row:?}");
     }
 }

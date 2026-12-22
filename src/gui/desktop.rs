@@ -490,8 +490,10 @@ fn build_tray(snap: &Snapshot) -> Option<TrayIcon> {
 
     #[cfg(target_os = "macos")]
     let builder = {
+        // 18 pt at 2x. Without the scale factor the image counts as 36 pt, is capped to 22 pt and
+        // gets resampled, which blurs it on Retina displays.
         const SIZE: u32 = 36;
-        match tray_icon::Icon::from_rgba(super::icon::tunnel_glyph_rgba(SIZE), SIZE, SIZE) {
+        match tray_icon::Icon::from_rgba_with_scale(super::icon::tunnel_glyph_rgba(SIZE), SIZE, SIZE, 2.0) {
             Ok(icon) => builder.with_icon_templated(icon).with_autosave_name("SSHTunnelManager"),
             Err(_) => builder,
         }
