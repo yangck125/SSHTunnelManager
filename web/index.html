@@ -193,7 +193,7 @@
               <span id="manualValidBadge" class="valid-pill">等待输入</span>
             </div>
             <textarea id="fManualCommand" class="manual-textarea" rows="4" spellcheck="false" placeholder="例如 ssh -N -L 8080:localhost:80 user@server&#10;或 ssh -N -D 1080 my-server"></textarea>
-            <p class="manual-help">多个转发、指定密钥（-i）或跳板机（-J）都可以直接写在这里。Windows 密钥路径支持反斜杠或引号。</p>
+            <p class="manual-help">多个转发、指定密钥（-i）或跳板机（-J）都可以直接写在这里。<span data-platform-text="keyPathHelp"></span></p>
           </div>
         </div>
 
@@ -290,7 +290,7 @@
         <div class="form-group">
           <div class="form-row">
             <div>
-              <div class="form-label-main">关闭窗口时最小化到托盘</div>
+              <div class="form-label-main" data-platform-text="closeToTray">关闭窗口时保持后台运行</div>
               <div class="form-label-sub">保持已开启的隧道在后台稳定运行</div>
             </div>
             <label class="apple-switch">
@@ -301,7 +301,7 @@
           <div class="form-row">
             <div>
               <div class="form-label-main">开机自动启动</div>
-              <div class="form-label-sub">登录 Windows 时静默启动并驻留托盘</div>
+              <div class="form-label-sub" data-platform-text="launchAtLogin">登录系统时在后台静默启动</div>
             </div>
             <label class="apple-switch">
               <input id="sLaunchAtLogin" type="checkbox">
@@ -318,7 +318,7 @@
           </div>
           <div class="form-row">
             <label class="form-label" for="sSSHPath">自定义路径</label>
-            <input id="sSSHPath" class="form-input form-input-mono" type="text" placeholder="留空自动查找 ssh.exe" autocomplete="off" spellcheck="false">
+            <input id="sSSHPath" class="form-input form-input-mono" type="text" placeholder="留空自动查找 ssh" autocomplete="off" spellcheck="false">
           </div>
         </div>
 

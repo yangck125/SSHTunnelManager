@@ -5,7 +5,7 @@ use crate::manager::Manager;
 use crate::process;
 use crate::sshcmd::{self, TunnelSetup};
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, Sse};
@@ -21,6 +21,8 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::oneshot;
+
+const MAX_IMPORT_BYTES: usize = 4 << 20;
 
 /// Native-shell reactions to UI-driven events.
 #[derive(Clone, Default)]
@@ -100,7 +102,11 @@ pub async fn start(mgr: Manager, hooks: Hooks) -> std::io::Result<LocalServer> {
         .route("/api/tunnels", post(handle_create))
         .route("/api/tunnels/connect-all", post(handle_connect_all))
         .route("/api/tunnels/disconnect-all", post(handle_disconnect_all))
-        .route("/api/tunnels/import", post(handle_import))
+        .route(
+            "/api/tunnels/import",
+            // Above axum's 2 MB default; the handler itself rejects oversized files with a message.
+            post(handle_import).layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES * 2)),
+        )
         .route("/api/tunnels/export", get(handle_export))
         .route("/api/tunnels/{id}", put(handle_update).delete(handle_delete))
         .route("/api/tunnels/{id}/{action}", axum::routing::any(handle_tunnel_action))
@@ -376,7 +382,10 @@ async fn handle_terminal(body: Bytes) -> Response {
         Err(e) => return bad_request(e.0),
     };
     let login = parsed.login_check_command();
-    match process::open_terminal_with_command(&login) {
+    // May wait for a macOS permission prompt, so keep it off the async workers.
+    let command = login.clone();
+    let opened = tokio::task::spawn_blocking(move || process::open_terminal_with_command(&command)).await;
+    match opened.unwrap_or_else(|e| Err(e.to_string())) {
         Ok(()) => ok_json(&json!({"loginCommand": login})),
         Err(e) => json_response(StatusCode::INTERNAL_SERVER_ERROR, &json!({"error": e})),
     }
@@ -402,8 +411,8 @@ async fn handle_import(
     Query(query): Query<HashMap<String, String>>,
     body: Bytes,
 ) -> Response {
-    if body.len() > 4 << 20 {
-        return bad_request("读取导入内容失败");
+    if body.len() > MAX_IMPORT_BYTES {
+        return bad_request("导入文件过大（上限 4 MB）");
     }
     let replace = query.get("replace").is_some_and(|v| v == "1");
     match state.mgr.import_tunnels(&body, replace) {

@@ -27,7 +27,7 @@
 
 ### macOS
 
-从 [GitHub Releases](https://github.com/yangck125/SSHTunnelManager/releases/latest) 下载 `SSHTunnelManager-<版本>-macOS.zip`。解压后将 `SSHTunnelManager.app` 拖入「应用程序」文件夹。应用未经公证，首次打开时请右键点击应用并选择「打开」。该软件包支持 macOS 11 及以上的 Apple 芯片和 Intel 机型。
+从 [GitHub Releases](https://github.com/yangck125/SSHTunnelManager/releases/latest) 下载 `SSHTunnelManager-<版本>-macOS.zip`。解压后将 `SSHTunnelManager.app` 拖入「应用程序」文件夹。应用未经公证，首次打开若被系统拦截，请到「系统设置 → 隐私与安全性」点击「仍要打开」（macOS 14 及更早版本也可以右键点击应用并选择「打开」）。该软件包支持 macOS 11 及以上的 Apple 芯片和 Intel 机型。
 
 应用默认驻留在顶部菜单栏，点击菜单栏图标打开主窗口，关闭窗口后隧道继续运行。程序坞不会显示应用图标。
 
@@ -51,7 +51,7 @@ ssh -N -L 15432:db.internal:5432 dev
 ## 日常使用
 
 - **整理隧道**　拖动卡片调整顺序，点击转发地址即可复制。按 `Ctrl+F`（macOS 为 `⌘F`）搜索名称、主机或端口。
-- **后台运行**　关闭窗口后隧道继续运行。点击托盘或菜单栏图标，可以单独开关隧道或批量连接、断开。
+- **后台运行**　关闭窗口后隧道继续运行。左键点击托盘或菜单栏图标打开主窗口，右键点击可以单独开关隧道或批量连接、断开。
 - **恢复连接**　退出程序时断开所有隧道，下次启动时恢复退出前开启的连接。
 - **排查问题**　在卡片的「更多操作」中选择「查看日志」。
 - **迁移配置**　在「设置」中导入或导出 `tunnels.json`。

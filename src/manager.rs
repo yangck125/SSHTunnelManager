@@ -93,6 +93,8 @@ pub struct Snapshot {
     pub error_message: String,
     pub config_dir: String,
     pub version: String,
+    /// "windows", "macos" or "linux"; the UI words its labels accordingly.
+    pub platform: &'static str,
 }
 
 #[derive(Debug, Clone)]
@@ -291,9 +293,8 @@ impl Manager {
             reg.recover();
         }
         let mut settings = inner.store.load_settings();
-        if autostart::is_enabled() {
-            settings.launch_at_login = true;
-        }
+        // The OS registration is the truth; it can be removed outside the app.
+        settings.launch_at_login = autostart::is_enabled();
         let loaded = inner.store.load_tunnels();
 
         let mut st = inner.lock();
@@ -585,13 +586,7 @@ impl Manager {
         let mut st = inner.lock();
         let mut next: Vec<Tunnel> = Vec::new();
         let mut existing: std::collections::HashSet<String> = std::collections::HashSet::new();
-        if replace {
-            for (_, w) in st.workers.drain() {
-                w.cancel.cancel();
-            }
-            st.statuses.clear();
-            st.logs.clear();
-        } else {
+        if !replace {
             next = st.tunnels.clone();
             existing.extend(st.tunnels.iter().map(|t| t.id.clone()));
         }
@@ -604,11 +599,14 @@ impl Manager {
             t.enabled = false;
             next.push(t);
         }
-        let saved = inner.store.save_tunnels(&next);
-        if let Err(e) = saved {
-            drop(st);
-            inner.notify();
-            return Err(e);
+        // Save first: a failed import must leave the running tunnels alone.
+        inner.store.save_tunnels(&next)?;
+        if replace {
+            for (_, w) in st.workers.drain() {
+                w.cancel.cancel();
+            }
+            st.statuses.clear();
+            st.logs.clear();
         }
         st.tunnels = next;
         st.is_loaded = true;
@@ -810,6 +808,7 @@ impl Inner {
             error_message: st.error_message.clone(),
             config_dir: self.store.dir().to_string_lossy().into_owned(),
             version: self.version.clone(),
+            platform: std::env::consts::OS,
         }
     }
 

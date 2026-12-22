@@ -46,6 +46,7 @@ async fn auth_crud_move_and_build() {
     let (status, _, body) = request(port, "GET", &format!("/api/state?token={token}"), None, "").await;
     assert_eq!(status, 200);
     assert_eq!(json(&body)["version"], "2.2.0-test");
+    assert_eq!(json(&body)["platform"], std::env::consts::OS);
 
     let (status, head, body) = request(
         port,
@@ -108,6 +109,10 @@ async fn auth_crud_move_and_build() {
     assert!(head.contains("attachment; filename=\"tunnels.json\""));
     let (status, _, body) = request(port, "POST", "/api/tunnels/import?replace=1", tok, &body).await;
     assert_eq!((status, json(&body)["imported"].as_u64()), (200, Some(2)));
+    // Larger than axum's default 2 MB body limit, but within ours.
+    let padded = format!("[]{}", " ".repeat(3 << 20));
+    let (status, _, body) = request(port, "POST", "/api/tunnels/import", tok, &padded).await;
+    assert_eq!(status, 200, "{body}");
 
     let (status, _, body) = request(port, "DELETE", &format!("/api/tunnels/{first}"), tok, "").await;
     assert_eq!(status, 200);

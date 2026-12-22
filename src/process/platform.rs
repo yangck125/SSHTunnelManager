@@ -241,17 +241,25 @@ mod imp {
     pub fn open_terminal_with_command(cmd: &str) -> Result<(), String> {
         let escaped = cmd.replace('\\', "\\\\").replace('"', "\\\"");
         let script = format!("tell application \"Terminal\"\nactivate\ndo script \"{escaped}\"\nend tell");
-        std::process::Command::new("/usr/bin/osascript")
+        let out = std::process::Command::new("/usr/bin/osascript")
             .arg("-e")
             .arg(script)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            return Ok(());
+        }
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        // errAEEventNotPermitted: the user declined to let the app control Terminal.
+        if stderr.contains("-1743") {
+            return Err("没有控制「终端」的权限，请在「系统设置 → 隐私与安全性 → 自动化」中允许".into());
+        }
+        Err(format!("无法打开终端：{}", stderr.trim()))
     }
 
     #[cfg(not(target_os = "macos"))]
     pub fn open_terminal_with_command(_cmd: &str) -> Result<(), String> {
-        Ok(())
+        Err("当前系统不支持自动打开终端，请复制登录命令手动运行".into())
     }
 }
 

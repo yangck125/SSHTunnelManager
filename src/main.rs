@@ -81,6 +81,11 @@ fn main() -> ExitCode {
         std::thread::spawn(shortcut::ensure_start_menu_shortcut);
     }
 
+    // Debug builds must not take over the installed app's registration.
+    if !cfg!(debug_assertions) && !args.preview_demo && args.config_dir.is_none() {
+        autostart::refresh();
+    }
+
     let mut preview_dir = None;
     let cfg_dir = if args.preview_demo {
         let dir = std::env::temp_dir().join(format!("sshtunnel-preview-{}", server::random_hex(6)));

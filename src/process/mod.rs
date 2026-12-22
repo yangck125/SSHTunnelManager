@@ -229,7 +229,14 @@ pub fn diagnose_failure(res: &ProcessResult) -> String {
     let joined = res.tail.join("\n").to_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| joined.contains(n));
 
-    let known = if has(&["address already in use", "cannot listen to port", "only one usage of each socket address"]) {
+    // ssh follows this with "cannot listen to port", so it must be checked before "in use".
+    let bind_denied = joined
+        .lines()
+        .any(|l| l.contains("permission denied") && (l.contains("bind [") || l.contains("bind: ")));
+
+    let known = if bind_denied || has(&["privileged ports can only be forwarded by root"]) {
+        Some("没有权限监听该端口（小于 1024 或被系统保留），请换一个端口")
+    } else if has(&["address already in use", "cannot listen to port", "only one usage of each socket address"]) {
         Some("端口已被占用（未终止其他程序）")
     } else if has(&["remote port forwarding failed"]) {
         Some("服务器上的转发端口被占用或未获允许")
@@ -294,6 +301,10 @@ mod tests {
     fn diagnose_known_failures() {
         let cases = [
             ("[10:00:01] bind [127.0.0.1]:8080: Address already in use", "端口已被占用"),
+            (
+                "[10:00:01] bind [127.0.0.1]:80: Permission denied\n[10:00:01] channel_setup_fwd_listener_tcpip: cannot listen to port: 80",
+                "没有权限监听该端口",
+            ),
             ("[10:00:01] Warning: remote port forwarding failed for listen port 9000", "服务器上的转发端口被占用"),
             ("[10:00:01] Permission denied (publickey).", "SSH 认证失败"),
             ("[10:00:01] Host key verification failed.", "主机密钥"),

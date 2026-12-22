@@ -4,6 +4,50 @@ const params = new URLSearchParams(window.location.search);
 const TOKEN = params.get("token") || "";
 
 let appState = null;
+
+// Wording that differs between operating systems, keyed by the server's `platform`.
+const PLATFORM_TEXT = {
+  windows: {
+    sshName: "ssh.exe",
+    sshMissing: "未检测到系统 OpenSSH 客户端（ssh.exe），请在设置中指定路径或安装 Windows OpenSSH。",
+    closeToTray: "关闭窗口时最小化到托盘",
+    launchAtLogin: "登录 Windows 时静默启动并驻留托盘",
+    keyPathHelp: "Windows 密钥路径支持反斜杠或引号。",
+    shortcut: (key) => `Ctrl+${key}`,
+  },
+  macos: {
+    sshName: "ssh",
+    sshMissing: "未检测到 OpenSSH 客户端（ssh），请在设置中指定路径。",
+    closeToTray: "关闭窗口时保留在菜单栏",
+    launchAtLogin: "登录 Mac 时静默启动并驻留菜单栏",
+    keyPathHelp: "密钥路径包含空格时请加引号。",
+    shortcut: (key) => `⌘${key}`,
+    exported: "已导出到「下载」文件夹",
+  },
+  linux: {
+    sshName: "ssh",
+    sshMissing: "未检测到 OpenSSH 客户端（ssh），请安装或在设置中指定路径。",
+    closeToTray: "关闭窗口时保持后台运行",
+    launchAtLogin: "登录系统时在后台静默启动",
+    keyPathHelp: "密钥路径包含空格时请加引号。",
+    shortcut: (key) => `Ctrl+${key}`,
+  },
+};
+
+function platformText() {
+  return PLATFORM_TEXT[appState?.platform] || PLATFORM_TEXT.linux;
+}
+
+function applyPlatformText() {
+  const text = platformText();
+  document.querySelectorAll("[data-platform-text]").forEach((el) => {
+    el.textContent = text[el.dataset.platformText];
+  });
+  $("sSSHPath").placeholder = `留空自动查找 ${text.sshName}`;
+  $("btnAddTunnel").title = `添加隧道 (${text.shortcut("N")})`;
+  $("btnSettings").title = `设置 (${text.shortcut(",")})`;
+}
+
 let searchQuery = "";
 let activeMenuTunnelId = null;
 let pendingDeleteId = null;
@@ -159,14 +203,14 @@ function render() {
     banner.innerHTML = `<span>${escapeHTML(errorMessage)}</span>`;
   } else if (ssh && !ssh.available) {
     banner.className = "banner warn";
-    banner.innerHTML = `<span>未检测到系统 OpenSSH 客户端（ssh.exe），请在设置中指定路径或安装 Windows OpenSSH。</span>`;
+    banner.innerHTML = `<span>${platformText().sshMissing}</span>`;
   } else {
     banner.classList.add("hidden");
   }
 
   // Search visibility
   const searchWrap = $("searchBarWrap");
-  if (tunnels.length >= 5 || searchQuery) {
+  if (tunnels.length >= 5 || searchQuery || document.activeElement === $("searchInput")) {
     searchWrap.classList.remove("hidden");
   } else {
     searchWrap.classList.add("hidden");
@@ -994,7 +1038,7 @@ function syncSettingsUI() {
   $("sMinimizeToTray").checked = s.minimizeToTray !== false;
   $("sLaunchAtLogin").checked = Boolean(s.launchAtLogin);
   $("sSSHPath").value = s.sshExecutable || "";
-  $("sSSHDetected").textContent = appState.ssh?.available ? appState.ssh.path : "未检测到 ssh.exe";
+  $("sSSHDetected").textContent = appState.ssh?.available ? appState.ssh.path : `未检测到 ${platformText().sshName}`;
   $("sConfigDir").textContent = appState.configDir || "";
   $("sConfigDir").title = appState.configDir || "";
   $("sVersionLabel").textContent = `SSH Tunnel Manager v${appState.version || "1.0.0"}`;
@@ -1017,9 +1061,11 @@ async function persistSettings(patch) {
       appState = res.state;
       render();
     }
+    return true;
   } catch (err) {
     showToast(err.message);
     syncSettingsUI();
+    return false;
   }
 }
 
@@ -1028,9 +1074,8 @@ document.querySelectorAll("[data-theme]").forEach((btn) => {
 });
 $("sMinimizeToTray").addEventListener("change", (e) => persistSettings({ minimizeToTray: e.target.checked }));
 $("sLaunchAtLogin").addEventListener("change", (e) => persistSettings({ launchAtLogin: e.target.checked }));
-$("sSSHPath").addEventListener("change", (e) => {
-  persistSettings({ sshExecutable: e.target.value.trim() });
-  showToast("已更新 SSH 路径");
+$("sSSHPath").addEventListener("change", async (e) => {
+  if (await persistSettings({ sshExecutable: e.target.value.trim() })) showToast("已更新 SSH 路径");
 });
 
 $("btnImportJSON").addEventListener("click", () => $("importFileInput").click());
@@ -1059,7 +1104,7 @@ $("importFileInput").addEventListener("change", async (e) => {
 
 $("btnExportJSON").addEventListener("click", () => {
   window.location.href = `/api/tunnels/export?token=${encodeURIComponent(TOKEN)}`;
-  showToast("已导出 tunnels.json");
+  showToast(platformText().exported || "已导出 tunnels.json");
 });
 
 $("btnQuitApp").addEventListener("click", async () => {
@@ -1134,7 +1179,8 @@ $("searchInput").addEventListener("input", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  const mod = e.ctrlKey || e.metaKey;
+  // On macOS Ctrl+F / Ctrl+N move the text cursor, so only ⌘ triggers shortcuts there.
+  const mod = appState?.platform === "macos" ? e.metaKey : e.ctrlKey;
   if (e.key === "Escape") {
     closeRowMenu();
     if (!$("confirmBackdrop").classList.contains("hidden")) closeConfirmDelete();
@@ -1170,6 +1216,7 @@ setInterval(() => {
 async function bootstrap() {
   try {
     appState = await api("/api/state");
+    applyPlatformText();
     render();
   } catch (err) {
     showToast("连接本地服务失败：" + err.message);
