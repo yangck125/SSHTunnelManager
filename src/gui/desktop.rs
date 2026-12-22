@@ -1,7 +1,8 @@
 //! Windows (WebView2) and macOS (WKWebView) shell built on tao + wry + tray-icon.
 
+use super::icon::StatusMark;
 use super::{OnExit, Options};
-use crate::manager::{Manager, Phase, Snapshot};
+use crate::manager::{Manager, Snapshot};
 use crate::server::Hooks;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -9,12 +10,14 @@ use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Theme, Window, WindowBuilder};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{Icon, IconMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
 const TITLE: &str = "SSH Tunnel Manager";
 const MAX_TRAY_TUNNELS: usize = 24;
+/// Pixels of a status mark: Windows menus draw 16×16 bitmaps, macOS shows 18 pt (@2x here).
+const MARK_SIZE: u32 = if cfg!(windows) { 16 } else { 36 };
 
 enum UserEvent {
     Show,
@@ -238,8 +241,6 @@ impl App {
                     if let Some(enabled) = enabled {
                         let _ = self.mgr.set_enabled(tunnel_id, !enabled);
                     }
-                    // Force a rebuild so the check mark reflects the real state.
-                    self.tray_key.clear();
                     self.refresh_tray();
                 }
             }
@@ -418,16 +419,6 @@ pub fn open_external(url: &str) {
     }
 }
 
-fn status_label(phase: Phase) -> &'static str {
-    match phase {
-        Phase::Connected => "已连接",
-        Phase::Connecting => "连接中",
-        Phase::Waiting => "等待重试",
-        Phase::Stopping => "停止中",
-        Phase::Stopped => "已停止",
-    }
-}
-
 fn tooltip(snap: &Snapshot) -> String {
     if !snap.online {
         format!("{TITLE} · 网络已断开")
@@ -440,32 +431,26 @@ fn tooltip(snap: &Snapshot) -> String {
     }
 }
 
-fn header(snap: &Snapshot) -> String {
-    if !snap.online {
-        format!("{TITLE} · 等待网络恢复")
-    } else if snap.tunnels.is_empty() {
-        format!("{TITLE} · 无隧道")
-    } else {
-        format!("{TITLE} · {}/{} 已连接", snap.connected_count, snap.tunnels.len())
-    }
-}
-
 /// Everything the tray shows; the menu is rebuilt only when this changes.
 fn tray_key(snap: &Snapshot) -> String {
-    let mut key = format!("{}|{}|", header(snap), snap.active_count);
+    let mut key = format!("{}|{}|", tooltip(snap), snap.active_count);
     for t in snap.tunnels.iter().take(MAX_TRAY_TUNNELS) {
-        key.push_str(&format!("{}\u{1}{}\u{1}{}\u{1}{:?}\u{2}", t.id, t.display_name, t.enabled, t.status.phase));
+        key.push_str(&format!("{}\u{1}{}\u{1}{:?}\u{2}", t.id, t.display_name, StatusMark::of(&t.status)));
     }
     key
 }
 
 fn tray_menu(snap: &Snapshot) -> Menu {
     let menu = Menu::new();
-    let _ = menu.append(&MenuItem::with_id("header", header(snap), false, None));
-    let _ = menu.append(&PredefinedMenuItem::separator());
+    if !snap.online {
+        let _ = menu.append(&MenuItem::with_id("offline", "网络已断开，等待恢复", false, None));
+        let _ = menu.append(&PredefinedMenuItem::separator());
+    }
     for t in snap.tunnels.iter().take(MAX_TRAY_TUNNELS) {
-        let label = format!("{}  ({})", t.display_name, status_label(t.status.phase));
-        let _ = menu.append(&CheckMenuItem::with_id(format!("tunnel:{}", t.id), label, true, t.enabled, None));
+        let icon = Icon::from_rgba(StatusMark::of(&t.status).rgba(MARK_SIZE), MARK_SIZE, MARK_SIZE).ok();
+        // A single "&" would mark a keyboard mnemonic and disappear.
+        let label = t.display_name.replace('&', "&&");
+        let _ = menu.append(&IconMenuItem::with_id(format!("tunnel:{}", t.id), label, true, icon, None));
     }
     if !snap.tunnels.is_empty() {
         let _ = menu.append(&PredefinedMenuItem::separator());
@@ -474,8 +459,8 @@ fn tray_menu(snap: &Snapshot) -> Menu {
         } else {
             let _ = menu.append(&MenuItem::with_id("connect-all", "全部连接", true, None));
         }
+        let _ = menu.append(&PredefinedMenuItem::separator());
     }
-    let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&MenuItem::with_id("open", "打开主窗口", true, None));
     let _ = menu.append(&MenuItem::with_id("quit", "退出", true, None));
     menu
