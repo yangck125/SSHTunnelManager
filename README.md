@@ -121,3 +121,7 @@ scripts/        build and packaging scripts
 ## Contributors
 
 <a href="https://github.com/OYMiss"><img src="https://github.com/OYMiss.png?size=128" width="64" height="64" alt="OYMiss" title="OYMiss"></a>
+
+## License
+
+[MIT](LICENSE)

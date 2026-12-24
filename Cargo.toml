@@ -4,6 +4,7 @@ version = "1.2.0"
 edition = "2024"
 rust-version = "1.89"
 description = "SSH Tunnel Manager"
+license = "MIT"
 publish = false
 build = "build.rs"
 
