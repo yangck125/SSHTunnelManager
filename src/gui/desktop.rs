@@ -79,7 +79,10 @@ impl Gui {
         let window = Rc::new(build_window(&event_loop));
         let mut web_context = WebContext::new(webview_data_dir());
         let theme = opts.manager.settings().theme;
-        let webview = build_webview(&window, &mut web_context, &opts.url, is_dark(&window, &theme));
+        let dark = is_dark(&window, &theme);
+        let webview = build_webview(&window, &mut web_context, &opts.url, dark);
+        #[cfg(windows)]
+        let caption = super::caption::Caption::new(&window, dark);
 
         let mut app = App {
             window,
@@ -87,6 +90,8 @@ impl Gui {
             _web_context: web_context,
             tray: None,
             tray_key: String::new(),
+            #[cfg(windows)]
+            caption,
             #[cfg(target_os = "macos")]
             menu_language: "",
             url: opts.url,
@@ -141,6 +146,12 @@ impl Gui {
                 Event::LoopDestroyed => (app.on_exit)(),
                 _ => {}
             }
+            #[cfg(windows)]
+            if *control_flow == ControlFlow::Wait
+                && let Some(next) = app.caption.follow(&app.window, is_dark(&app.window, &app.theme))
+            {
+                *control_flow = ControlFlow::WaitUntil(next);
+            }
         });
     }
 }
@@ -151,6 +162,8 @@ struct App {
     _web_context: WebContext,
     tray: Option<TrayIcon>,
     tray_key: String,
+    #[cfg(windows)]
+    caption: super::caption::Caption,
     /// Language the macOS application menu was built in.
     #[cfg(target_os = "macos")]
     menu_language: &'static str,
@@ -218,8 +231,6 @@ impl App {
         };
         self.window.set_theme(pref);
         let dark = is_dark(&self.window, &self.theme);
-        #[cfg(windows)]
-        set_caption_color(&self.window, dark);
         if let Some(webview) = &self.webview {
             let _ = webview.set_background_color(background(dark));
         }
@@ -411,16 +422,6 @@ fn is_dark(window: &Window, pref: &str) -> bool {
         "dark" => true,
         "light" => false,
         _ => window.theme() == Theme::Dark,
-    }
-}
-
-#[cfg(windows)]
-fn set_caption_color(window: &Window, dark: bool) {
-    use tao::platform::windows::WindowExtWindows;
-    use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute};
-    let color: u32 = if dark { 0x001E1C1C } else { 0x00FFFFFF };
-    unsafe {
-        DwmSetWindowAttribute(window.hwnd() as _, DWMWA_CAPTION_COLOR as u32, &color as *const u32 as *const _, 4);
     }
 }
 

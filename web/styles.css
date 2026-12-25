@@ -67,6 +67,10 @@
   --shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.10), 0 0.5px 1px rgba(0, 0, 0, 0.06);
 
   --switch-off: rgba(120, 120, 128, 0.24);
+
+  --toast-bg: rgba(29, 29, 31, 0.88);
+  --toast-text: #FFFFFF;
+
   --radius-card: 14px;
   --radius-sheet: 18px;
   --radius-pill: 999px;
@@ -118,15 +122,32 @@
   --teal: #40C8E0;
   --teal-soft: rgba(64, 200, 224, 0.16);
 
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 0.5px 0 rgba(255, 255, 255, 0.07);
-  --shadow-card-hover: 0 4px 16px rgba(0, 0, 0, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
-  --shadow-sheet: 0 28px 64px rgba(0, 0, 0, 0.56), inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
-  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.5), inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22), 0 4px 12px transparent, inset 0 0.5px 0 rgba(255, 255, 255, 0.07);
+  --shadow-card-hover: 0 4px 16px rgba(0, 0, 0, 0.34), 0 8px 20px transparent, inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
+  --shadow-sheet: 0 28px 64px rgba(0, 0, 0, 0.56), 0 2px 8px transparent, inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.5), 0 1px 4px transparent, inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
   --shadow-seg: 0 1px 3px rgba(0, 0, 0, 0.32);
 
   --switch-off: rgba(120, 120, 128, 0.38);
 
+  --toast-bg: rgba(245, 245, 247, 0.92);
+  --toast-text: #1D1D1F;
+
   color-scheme: dark;
+}
+
+/* When the theme changes, the variables above fade on <html> (app.js lists them there) and all
+   elements follow. With transitions of their own, each would arrive at a different time. */
+.theme-fade {
+  transition-duration: 0.25s;
+  transition-timing-function: ease-in-out;
+}
+.theme-fade * {
+  transition: none !important;
+}
+/* Shadows cannot be registered like colors, so the elements that use them fade them. */
+.theme-fade :is(.tunnel-card, .popover-menu, .sheet, .seg-btn, .alert-card) {
+  transition: box-shadow 0.25s ease-in-out !important;
 }
 
 /* English interface: San Francisco on macOS, the bundled fonts elsewhere. */
@@ -153,9 +174,13 @@
   padding: 0;
 }
 
+/* Until the theme is known, the window's own background shows. */
+:root[data-theme] {
+  background: var(--bg-canvas);
+}
+
 html, body {
   height: 100%;
-  background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -1366,17 +1391,13 @@ textarea:focus-visible {
   z-index: 120;
   padding: 8px 16px;
   border-radius: var(--radius-pill);
-  background: rgba(29, 29, 31, 0.88);
-  color: #FFFFFF;
+  background: var(--toast-bg);
+  color: var(--toast-text);
   font-size: 12.5px;
   font-weight: 500;
   backdrop-filter: blur(14px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
   animation: toastIn 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-:root[data-theme="dark"] .toast {
-  background: rgba(245, 245, 247, 0.92);
-  color: #1D1D1F;
 }
 @keyframes toastIn {
   from { opacity: 0; transform: translate(-50%, 8px); }

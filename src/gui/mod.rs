@@ -13,6 +13,8 @@ pub struct Options {
 
 pub type OnExit = Box<dyn FnMut()>;
 
+#[cfg(windows)]
+mod caption;
 #[cfg(any(windows, target_os = "macos"))]
 mod desktop;
 #[cfg(any(windows, target_os = "macos"))]

@@ -113,10 +113,34 @@ async function api(path, options = {}) {
 // ============================================================================
 const darkMql = window.matchMedia("(prefers-color-scheme: dark)");
 
+// Browsers only fade variables that are registered as colors. Old ones cannot register them and
+// change the theme at once.
+const colorNames = new Set();
+for (const { style } of document.styleSheets[0].cssRules) {
+  for (const name of style || []) {
+    if (name.startsWith("--") && CSS.supports("color", style.getPropertyValue(name))) colorNames.add(name);
+  }
+}
+colorNames.forEach((name) => {
+  CSS.registerProperty?.({ name, syntax: "<color>", inherits: true, initialValue: "transparent" });
+});
+// `.theme-fade` in styles.css adds the duration.
+document.documentElement.style.transitionProperty = [...colorNames].join();
+
 function applyTheme(pref) {
+  const root = document.documentElement;
+  const shown = root.dataset.theme;
   const effective = pref === "system" ? (darkMql.matches ? "dark" : "light") : pref;
-  document.documentElement.dataset.theme = effective;
-  document.querySelectorAll("[data-theme]").forEach((btn) => {
+  if (effective !== shown) {
+    // The first theme is set before the page is shown, so there is nothing to fade from.
+    root.classList.toggle("theme-fade", Boolean(shown));
+    root.dataset.theme = effective;
+    Promise.allSettled(root.getAnimations().map((fade) => fade.finished)).then(() => {
+      // Changing back halfway starts new fades, which end later.
+      if (!root.getAnimations().length) root.classList.remove("theme-fade");
+    });
+  }
+  document.querySelectorAll(".seg-btn[data-theme]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.theme === pref);
   });
 }
