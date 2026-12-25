@@ -1,4 +1,4 @@
-"""Writes THIRD-PARTY-NOTICES.txt for the crates linked into the application.
+"""Writes THIRD-PARTY-NOTICES.txt for the crates and fonts built into the application.
 
 usage: python scripts/third-party-notices.py <target-triple> <output-file>
 
@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 
+FONT_LICENSE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../web/fonts/OFL.txt")
 LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "unlicense")
 FALLBACK_TEXT = {
     # The vendored crate ships without a license file; upstream (webview2-rs) is MIT, as are its sibling crates.
@@ -38,6 +39,8 @@ def main():
     out.write("SSH Tunnel Manager includes the following third-party software.\n\n")
     out.write("The Rust standard library (https://github.com/rust-lang/rust) is licensed under\n"
               "the MIT license or the Apache License 2.0.\n\n")
+    with open(FONT_LICENSE, encoding="utf-8") as f:
+        out.write("=" * 78 + "\nInter and JetBrains Mono fonts\n\n" + f.read() + "\n")
     printed = {}  # license text -> first crate that printed it
     for pkg in sorted((packages[i] for i in seen), key=lambda p: (p["name"].lower(), p["version"])):
         directory = os.path.dirname(pkg["manifest_path"])

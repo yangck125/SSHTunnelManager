@@ -112,7 +112,7 @@ src/            Rust source
   process/        starts and cleans up ssh processes
   server.rs       local HTTP API used by the interface
   gui/            window, tray and menu bar
-web/            interface (HTML, CSS, JavaScript)
+web/            interface (HTML, CSS, JavaScript, fonts)
 assets/         icons and screenshot
 vendor/         patched WebView2 bindings for Windows
 scripts/        build and packaging scripts
@@ -124,4 +124,4 @@ scripts/        build and packaging scripts
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The bundled [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) fonts are under the [SIL Open Font License](web/fonts/OFL.txt).

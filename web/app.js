@@ -1244,6 +1244,10 @@ async function bootstrap() {
     showToast(t("连接本地服务失败：{0}", err.message));
   }
 
+  // Text stays invisible until its font has loaded, so load the bundled fonts first.
+  if (appState?.language === "en" && appState.platform !== "macos") {
+    await Promise.allSettled([...document.fonts].map((font) => font.load()));
+  }
   $("app").classList.remove("hidden");
 
   const sse = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);

@@ -3,6 +3,23 @@
    Clean, calm, crisp, native light & dark surfaces with restrained elevation.
    ========================================================================== */
 
+/* Inter 4.1 and JetBrains Mono 2.304, reduced to Latin letters and weights 400-600.
+   Ligatures are left out so that commands and addresses show exactly as typed. */
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter.woff2") format("woff2");
+  font-weight: 400 600;
+  font-display: block;
+  unicode-range: U+0-24F, U+2010-22FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 400 600;
+  font-display: block;
+  unicode-range: U+0-24F, U+2010-25FF;
+}
+
 :root {
   --bg-canvas: #F5F5F7;
   --bg-surface: #FFFFFF;
@@ -54,8 +71,9 @@
   --radius-sheet: 18px;
   --radius-pill: 999px;
 
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  --font-mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, monospace;
+  /* On macOS, San Francisco is only available as -apple-system and ui-monospace. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace;
 
   color-scheme: light;
 }
@@ -109,6 +127,24 @@
   --switch-off: rgba(120, 120, 128, 0.38);
 
   color-scheme: dark;
+}
+
+/* English interface: San Francisco on macOS, the bundled fonts elsewhere. */
+:root:lang(en) {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace;
+}
+/* These fonts already have the right spacing; San Francisco even adjusts it to the text size. */
+:lang(en) :is(.btn-primary, .empty-title, .tunnel-name, .sheet-title) {
+  letter-spacing: normal;
+}
+/* Fields and labels contain words, which look out of place in a monospaced font. */
+:lang(en) :is(.form-input-mono, .mono-value, .route-node, .route-pill, .chip-btn, .log-console > span) {
+  font-family: var(--font-sans);
+  font-variant-numeric: normal;
+}
+:lang(en) .form-input-mono {
+  font-size: 13.5px;
 }
 
 * {
@@ -1164,6 +1200,9 @@ textarea:focus-visible {
   color: var(--text-primary);
   user-select: text;
   word-break: break-all;
+}
+.code-box code {
+  font-family: inherit;
 }
 .chip-btn {
   flex-shrink: 0;

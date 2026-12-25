@@ -44,6 +44,8 @@ pub static ASSETS: &[Asset] = &[
     Asset { path: "styles.css", mime: "text/css; charset=utf-8", body: include_bytes!("../web/styles.css") },
     Asset { path: "app.js", mime: "text/javascript; charset=utf-8", body: include_bytes!("../web/app.js") },
     Asset { path: "i18n.js", mime: "text/javascript; charset=utf-8", body: include_bytes!("../web/i18n.js") },
+    Asset { path: "fonts/inter.woff2", mime: "font/woff2", body: include_bytes!("../web/fonts/inter.woff2") },
+    Asset { path: "fonts/jetbrains-mono.woff2", mime: "font/woff2", body: include_bytes!("../web/fonts/jetbrains-mono.woff2") },
     Asset { path: "app-icon.png", mime: "image/png", body: include_bytes!(concat!(env!("OUT_DIR"), "/app-icon.png")) },
 ];
 

@@ -170,6 +170,17 @@ fn query_decoding() {
     assert_eq!(q["x"], "%zz");
 }
 
+/// Every file the page refers to must be embedded, or it would silently be missing.
+#[test]
+fn page_files_are_embedded() {
+    let (html, css) = (include_str!("../../web/index.html"), include_str!("../../web/styles.css"));
+    let files = [(html, "href=\""), (html, "src=\""), (css, "url(\"")].into_iter().flat_map(|(text, marker)| {
+        text.split(marker).skip(1).filter_map(|rest| rest.split('"').next()).filter(|path| !path.starts_with('#'))
+    });
+    let missing: Vec<&str> = files.filter(|path| !ASSETS.iter().any(|asset| asset.path == *path)).collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
 /// Every Chinese text of the page must have an English entry in web/i18n.js.
 #[test]
 fn web_texts_are_translated() {
