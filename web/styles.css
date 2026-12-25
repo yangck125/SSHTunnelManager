@@ -187,8 +187,14 @@ html, body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-user-select: none; /* WebKit (macOS) only knows this name */
   user-select: none;
   overflow: hidden;
+}
+
+input, textarea {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .hidden {
@@ -1054,7 +1060,6 @@ textarea:focus-visible {
   text-align: right;
   padding: 4px 6px;
   border-radius: 7px;
-  user-select: text;
   transition: background 0.14s ease;
 }
 .form-input:hover {
@@ -1159,7 +1164,6 @@ textarea:focus-visible {
   font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.55;
-  user-select: text;
 }
 .manual-textarea:focus {
   outline: none;
@@ -1223,6 +1227,7 @@ textarea:focus-visible {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-primary);
+  -webkit-user-select: text;
   user-select: text;
   word-break: break-all;
 }
@@ -1299,6 +1304,7 @@ textarea:focus-visible {
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-primary);
+  -webkit-user-select: text;
   user-select: text;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1329,6 +1335,7 @@ textarea:focus-visible {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-secondary);
+  -webkit-user-select: text;
   user-select: text;
 }
 .mono-truncate {
