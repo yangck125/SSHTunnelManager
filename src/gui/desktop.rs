@@ -342,13 +342,24 @@ fn is_local(url: &str) -> bool {
 }
 
 /// Lets a mouse-down on empty toolbar space drag the window (macOS has no native title bar here).
+/// Also replaces WebKit's context menu, which offers to reload the page and is always in the
+/// system language: text gets the menu of `show_edit_menu`, everything else none.
 #[cfg(target_os = "macos")]
-const DRAG_SCRIPT: &str = r#"
+const PAGE_SCRIPT: &str = r#"
 document.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || e.detail > 1 || e.clientY > 44) return;
   if (e.target.closest('button, a, input, select, textarea, label, [role="button"], [contenteditable]')) return;
   window.ipc.postMessage('drag');
 }, true);
+document.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const field = e.target.closest('input:not([type="checkbox"]), textarea');
+  const selected = field
+    ? field.selectionStart !== field.selectionEnd
+    : getComputedStyle(e.target).webkitUserSelect === 'text' && !getSelection().isCollapsed;
+  const items = [...(selected && field ? ['cut'] : []), ...(selected ? ['copy'] : []), ...(field ? ['paste', 'select-all'] : [])];
+  if (items.length) window.ipc.postMessage('menu ' + items.join(' '));
+});
 "#;
 
 fn build_webview(window: &Rc<Window>, context: &mut WebContext, url: &str, dark: bool) -> Option<WebView> {
@@ -387,10 +398,12 @@ fn build_webview(window: &Rc<Window>, context: &mut WebContext, url: &str, dark:
 
     #[cfg(target_os = "macos")]
     let builder = {
-        let drag_window = window.clone();
-        builder.with_initialization_script(DRAG_SCRIPT).with_ipc_handler(move |req| {
+        let window = window.clone();
+        builder.with_initialization_script(PAGE_SCRIPT).with_ipc_handler(move |req| {
             if req.body() == "drag" {
-                let _ = drag_window.drag_window();
+                let _ = window.drag_window();
+            } else if let Some(items) = req.body().strip_prefix("menu ") {
+                show_edit_menu(&window, items);
             }
         })
     };
@@ -529,6 +542,30 @@ fn build_tray(snap: &Snapshot) -> Option<TrayIcon> {
     };
 
     builder.build().ok()
+}
+
+/// Context menu for text, in the language of the interface.
+#[cfg(target_os = "macos")]
+fn show_edit_menu(window: &Window, items: &str) {
+    use tao::platform::macos::WindowExtMacOS;
+    use tray_icon::menu::ContextMenu;
+    let menu = Menu::new();
+    for item in items.split(' ') {
+        let _ = match item {
+            "cut" => menu.append(&PredefinedMenuItem::cut(Some(&tr!("剪切", "Cut")))),
+            "copy" => menu.append(&PredefinedMenuItem::copy(Some(&tr!("拷贝", "Copy")))),
+            "paste" => menu.append(&PredefinedMenuItem::paste(Some(&tr!("粘贴", "Paste")))),
+            "select-all" => menu.append(&PredefinedMenuItem::select_all(Some(&tr!("全选", "Select All")))),
+            _ => Ok(()),
+        };
+    }
+    // SAFETY: the window is alive, and its content view (wry replaced the one tao knows) is in it.
+    unsafe {
+        let ns_window = &*window.ns_window().cast::<objc2_app_kit::NSWindow>();
+        if let Some(view) = ns_window.contentView() {
+            menu.show_context_menu_for_nsview(objc2::rc::Retained::as_ptr(&view).cast(), None);
+        }
+    }
 }
 
 /// macOS application menu: About, Edit (so Cmd+C/V/X/A work in the web view), window and quit items.
